@@ -191,6 +191,60 @@ amendment to) issues missing the section.
 ## AI attribution
 
 Do not add any AI-attribution trailer — no `Assisted-by`, no
-`Co-Authored-By`, no `Generated-with`. The developer is the sole
-author. Normal trailers that would exist independent of AI tooling
-(`Signed-off-by`, `Reviewed-by`, issue refs) remain appropriate.
+`Co-Authored-By`, no `Generated-with`. Normal trailers that would exist
+independent of AI tooling (`Signed-off-by`, `Reviewed-by`, issue refs)
+remain appropriate. Who wrote a commit is said by git's author and
+committer, never by a trailer, and which of them names an assistant
+depends on the kind of repository.
+
+### Code repositories
+
+The developer is the sole author. Java, POMs, scripts, build and CI
+configuration are code wherever they are, beside documents included.
+
+### Document repositories
+
+A document repository holds documents Komet reads with their stamps
+from git: AsciiDoc whose lines Komet attributes to the author of the
+commit that wrote them. Among them are `ike-lab-documents`, the
+kompendium repositories, Komet's document library (`~/komet/adoc`) and
+annotation repositories. In these, each commit names who wrote the
+change (IKE-Network/ike-issues#1399, settled by KEC on 2026-11-21):
+
+- **The assistant's own work** — what a Claude session wrote — has the
+  assistant as git author and the person who directs it as committer.
+  The person is responsible for it and pushes it with their own account.
+- **The person's own work** has the person as author and committer,
+  even when a session runs the commit.
+- **One author per commit.** Split a change that mixes the two.
+
+The person's address in a document repository is their identity
+address under `komet.ike.network`, not the address in git's
+configuration. Commits under the earlier address stay an author of
+their own, which mixes the person's work with the assistant's; the
+identity address names the person alone from its first commit.
+
+The two identities are in `~/.ike/authors.properties`, the IKE
+Dashboard's file of authors (`DashboardCommand authors` prints them):
+`person.name` and `person.email`, `assistant.name` and
+`assistant.email`. Give them to git through its own variables, so no
+configuration changes, and check the commit afterwards:
+
+```bash
+authors=~/.ike/authors.properties
+value() { sed -n "s/^$1=//p" "$authors"; }
+GIT_AUTHOR_NAME="$(value assistant.name)" GIT_AUTHOR_EMAIL="$(value assistant.email)" \
+GIT_COMMITTER_NAME="$(value person.name)" GIT_COMMITTER_EMAIL="$(value person.email)" \
+git commit -F message.txt
+git log -1 --format='%an <%ae> | %cn <%ce>'
+```
+
+For the person's own work, set the author variables to the person as
+well. Without the file, or without an assistant in it, commit as in a
+code repository.
+
+An assistant's address is on no GitHub account, so GitHub shows it as a
+name of its own, apart from the person. An assistant's commit is to be
+signed with the assistant's own key once signing keys are in use
+(IKE-Network/ike-issues#1397); until then such commits are unsigned.
+The trailer rules above apply unchanged.
