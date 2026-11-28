@@ -175,7 +175,10 @@ public final class MeasureCollector {
 <span class="fc" id="L175">            values.put(kind.key(), (double) byKind.get(kind));</span>
 <span class="fc" id="L176">        }</span>
 <span class="fc" id="L177">        values.put(MeasureKey.ERRORS_CONSOLE.key(), (double) errors);</span>
-<span class="fc" id="L178">    }</span>
+<span class="fc" id="L178">        values.put(MeasureKey.WARNINGS_KINDS_NEW.key(), (double) console.newKinds().size());</span>
+<span class="fc" id="L179">        values.put(MeasureKey.WARNINGS_OUTSTANDING.key(),</span>
+<span class="fc" id="L180">                (double) console.outstanding().stream().mapToInt(ReceiptRenderer.Outstanding::lines).sum());</span>
+<span class="fc" id="L181">    }</span>
 
     /**
      * Sizes the files and trees the ledger names.
@@ -186,19 +189,19 @@ public final class MeasureCollector {
      * @param notes   what matched nothing, added to
      */
     static void sizes(Path root, List&lt;SizeEntry&gt; entries, Map&lt;String, Double&gt; values, List&lt;String&gt; notes) {
-<span class="fc bfc" id="L189" title="All 2 branches covered.">        for (SizeEntry entry : entries) {</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">        for (SizeEntry entry : entries) {</span>
             try {
-<span class="fc" id="L191">                long size = sizeOf(root, entry.path());</span>
-<span class="fc bfc" id="L192" title="All 2 branches covered.">                if (size &lt; 0) {</span>
-<span class="fc" id="L193">                    notes.add(&quot;size: &quot; + entry.key() + &quot; — nothing matches &quot; + entry.path());</span>
-<span class="fc" id="L194">                    continue;</span>
+<span class="fc" id="L194">                long size = sizeOf(root, entry.path());</span>
+<span class="fc bfc" id="L195" title="All 2 branches covered.">                if (size &lt; 0) {</span>
+<span class="fc" id="L196">                    notes.add(&quot;size: &quot; + entry.key() + &quot; — nothing matches &quot; + entry.path());</span>
+<span class="fc" id="L197">                    continue;</span>
                 }
-<span class="fc" id="L196">                values.put(entry.key(), (double) size);</span>
-<span class="nc" id="L197">            } catch (IOException | RuntimeException e) {</span>
-<span class="nc" id="L198">                notes.add(&quot;size: &quot; + entry.key() + &quot; — could not measure &quot; + entry.path() + &quot;: &quot; + e);</span>
-<span class="fc" id="L199">            }</span>
-<span class="fc" id="L200">        }</span>
-<span class="fc" id="L201">    }</span>
+<span class="fc" id="L199">                values.put(entry.key(), (double) size);</span>
+<span class="nc" id="L200">            } catch (IOException | RuntimeException e) {</span>
+<span class="nc" id="L201">                notes.add(&quot;size: &quot; + entry.key() + &quot; — could not measure &quot; + entry.path() + &quot;: &quot; + e);</span>
+<span class="fc" id="L202">            }</span>
+<span class="fc" id="L203">        }</span>
+<span class="fc" id="L204">    }</span>
 
     /**
      * Sums the size of everything a glob matches under the root.
@@ -214,79 +217,79 @@ public final class MeasureCollector {
      * @throws IOException when the tree cannot be walked
      */
     static long sizeOf(Path root, String glob) throws IOException {
-<span class="fc" id="L217">        PathMatcher matcher = root.getFileSystem().getPathMatcher(&quot;glob:&quot; + glob);</span>
-<span class="fc" id="L218">        Path start = fixedStart(root, glob);</span>
-<span class="fc bfc" id="L219" title="All 2 branches covered.">        if (!Files.exists(start)) {</span>
-<span class="fc" id="L220">            return -1;</span>
+<span class="fc" id="L220">        PathMatcher matcher = root.getFileSystem().getPathMatcher(&quot;glob:&quot; + glob);</span>
+<span class="fc" id="L221">        Path start = fixedStart(root, glob);</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        if (!Files.exists(start)) {</span>
+<span class="fc" id="L223">            return -1;</span>
         }
-<span class="fc bfc" id="L222" title="All 2 branches covered.">        if (matcher.matches(root.relativize(start))) {</span>
-<span class="fc" id="L223">            return treeSize(start);</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">        if (matcher.matches(root.relativize(start))) {</span>
+<span class="fc" id="L226">            return treeSize(start);</span>
         }
-<span class="pc bpc" id="L225" title="1 of 2 branches missed.">        if (!Files.isDirectory(start)) {</span>
-<span class="nc" id="L226">            return -1;</span>
+<span class="pc bpc" id="L228" title="1 of 2 branches missed.">        if (!Files.isDirectory(start)) {</span>
+<span class="nc" id="L229">            return -1;</span>
         }
-<span class="fc" id="L228">        long[] total = {0L};</span>
-<span class="fc" id="L229">        boolean[] matched = {false};</span>
-<span class="fc" id="L230">        Files.walkFileTree(start, new SimpleFileVisitor&lt;&gt;() {</span>
+<span class="fc" id="L231">        long[] total = {0L};</span>
+<span class="fc" id="L232">        boolean[] matched = {false};</span>
+<span class="fc" id="L233">        Files.walkFileTree(start, new SimpleFileVisitor&lt;&gt;() {</span>
             @Override
             public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes)
                     throws IOException {
-<span class="pc bpc" id="L234" title="1 of 4 branches missed.">                if (!directory.equals(start) &amp;&amp; matcher.matches(root.relativize(directory))) {</span>
-<span class="nc" id="L235">                    total[0] += treeSize(directory);</span>
-<span class="nc" id="L236">                    matched[0] = true;</span>
-<span class="nc" id="L237">                    return FileVisitResult.SKIP_SUBTREE;</span>
+<span class="pc bpc" id="L237" title="1 of 4 branches missed.">                if (!directory.equals(start) &amp;&amp; matcher.matches(root.relativize(directory))) {</span>
+<span class="nc" id="L238">                    total[0] += treeSize(directory);</span>
+<span class="nc" id="L239">                    matched[0] = true;</span>
+<span class="nc" id="L240">                    return FileVisitResult.SKIP_SUBTREE;</span>
                 }
-<span class="fc" id="L239">                return FileVisitResult.CONTINUE;</span>
+<span class="fc" id="L242">                return FileVisitResult.CONTINUE;</span>
             }
 
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-<span class="fc bfc" id="L244" title="All 2 branches covered.">                if (matcher.matches(root.relativize(file))) {</span>
-<span class="fc" id="L245">                    total[0] += attributes.size();</span>
-<span class="fc" id="L246">                    matched[0] = true;</span>
+<span class="fc bfc" id="L247" title="All 2 branches covered.">                if (matcher.matches(root.relativize(file))) {</span>
+<span class="fc" id="L248">                    total[0] += attributes.size();</span>
+<span class="fc" id="L249">                    matched[0] = true;</span>
                 }
-<span class="fc" id="L248">                return FileVisitResult.CONTINUE;</span>
+<span class="fc" id="L251">                return FileVisitResult.CONTINUE;</span>
             }
 
             @Override
             public FileVisitResult visitFileFailed(Path file, IOException e) {
-<span class="nc" id="L253">                return FileVisitResult.CONTINUE;</span>
+<span class="nc" id="L256">                return FileVisitResult.CONTINUE;</span>
             }
         });
-<span class="pc bpc" id="L256" title="1 of 2 branches missed.">        return matched[0] ? total[0] : -1;</span>
+<span class="pc bpc" id="L259" title="1 of 2 branches missed.">        return matched[0] ? total[0] : -1;</span>
     }
 
     /** The glob's leading segments without metacharacters, resolved against the root. */
     private static Path fixedStart(Path root, String glob) {
-<span class="fc" id="L261">        Path start = root;</span>
-<span class="fc bfc" id="L262" title="All 2 branches covered.">        for (String segment : glob.split(&quot;/&quot;)) {</span>
-<span class="pc bpc" id="L263" title="1 of 2 branches missed.">            if (segment.isEmpty()) {</span>
-<span class="nc" id="L264">                continue;</span>
+<span class="fc" id="L264">        Path start = root;</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        for (String segment : glob.split(&quot;/&quot;)) {</span>
+<span class="pc bpc" id="L266" title="1 of 2 branches missed.">            if (segment.isEmpty()) {</span>
+<span class="nc" id="L267">                continue;</span>
             }
-<span class="fc" id="L266">            boolean fixed = true;</span>
-<span class="fc bfc" id="L267" title="All 4 branches covered.">            for (int index = 0; index &lt; segment.length() &amp;&amp; fixed; index++) {</span>
-<span class="fc bfc" id="L268" title="All 2 branches covered.">                fixed = GLOB_METACHARACTERS.indexOf(segment.charAt(index)) &lt; 0;</span>
+<span class="fc" id="L269">            boolean fixed = true;</span>
+<span class="fc bfc" id="L270" title="All 4 branches covered.">            for (int index = 0; index &lt; segment.length() &amp;&amp; fixed; index++) {</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">                fixed = GLOB_METACHARACTERS.indexOf(segment.charAt(index)) &lt; 0;</span>
             }
-<span class="fc bfc" id="L270" title="All 2 branches covered.">            if (!fixed) {</span>
-<span class="fc" id="L271">                break;</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">            if (!fixed) {</span>
+<span class="fc" id="L274">                break;</span>
             }
-<span class="fc" id="L273">            start = start.resolve(segment);</span>
+<span class="fc" id="L276">            start = start.resolve(segment);</span>
         }
-<span class="fc" id="L275">        return start;</span>
+<span class="fc" id="L278">        return start;</span>
     }
 
     private static long treeSize(Path path) throws IOException {
-<span class="pc bpc" id="L279" title="1 of 2 branches missed.">        if (Files.isRegularFile(path)) {</span>
-<span class="nc" id="L280">            return Files.size(path);</span>
+<span class="pc bpc" id="L282" title="1 of 2 branches missed.">        if (Files.isRegularFile(path)) {</span>
+<span class="nc" id="L283">            return Files.size(path);</span>
         }
-<span class="fc" id="L282">        try (Stream&lt;Path&gt; files = Files.walk(path)) {</span>
-<span class="fc" id="L283">            return files.filter(Files::isRegularFile).mapToLong(file -&gt; {</span>
+<span class="fc" id="L285">        try (Stream&lt;Path&gt; files = Files.walk(path)) {</span>
+<span class="fc" id="L286">            return files.filter(Files::isRegularFile).mapToLong(file -&gt; {</span>
                 try {
-<span class="fc" id="L285">                    return Files.size(file);</span>
-<span class="nc" id="L286">                } catch (IOException e) {</span>
-<span class="nc" id="L287">                    return 0L;</span>
+<span class="fc" id="L288">                    return Files.size(file);</span>
+<span class="nc" id="L289">                } catch (IOException e) {</span>
+<span class="nc" id="L290">                    return 0L;</span>
                 }
-<span class="fc" id="L289">            }).sum();</span>
+<span class="fc" id="L292">            }).sum();</span>
         }
     }
 
@@ -298,48 +301,48 @@ public final class MeasureCollector {
      * @param notes   what was not used, added to
      */
     static void measurements(List&lt;ModuleLocation&gt; modules, Map&lt;String, Double&gt; values, List&lt;String&gt; notes) {
-<span class="fc bfc" id="L301" title="All 2 branches covered.">        for (ModuleLocation module : modules) {</span>
-<span class="fc" id="L302">            Path directory = module.buildDirectory().resolve(MEASUREMENTS_DIRECTORY);</span>
-<span class="fc bfc" id="L303" title="All 2 branches covered.">            if (!Files.isDirectory(directory)) {</span>
-<span class="fc" id="L304">                continue;</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        for (ModuleLocation module : modules) {</span>
+<span class="fc" id="L305">            Path directory = module.buildDirectory().resolve(MEASUREMENTS_DIRECTORY);</span>
+<span class="fc bfc" id="L306" title="All 2 branches covered.">            if (!Files.isDirectory(directory)) {</span>
+<span class="fc" id="L307">                continue;</span>
             }
             List&lt;Path&gt; files;
-<span class="fc" id="L307">            try (Stream&lt;Path&gt; entries = Files.list(directory)) {</span>
-<span class="fc" id="L308">                files = entries</span>
-<span class="fc" id="L309">                        .filter(path -&gt; path.getFileName().toString().endsWith(MEASUREMENTS_SUFFIX))</span>
-<span class="fc" id="L310">                        .sorted()</span>
-<span class="fc" id="L311">                        .toList();</span>
-<span class="nc" id="L312">            } catch (IOException e) {</span>
-<span class="nc" id="L313">                notes.add(&quot;measurements: could not list &quot; + directory + &quot;: &quot; + e);</span>
-<span class="nc" id="L314">                continue;</span>
-<span class="fc" id="L315">            }</span>
-<span class="fc bfc" id="L316" title="All 2 branches covered.">            for (Path file : files) {</span>
-<span class="fc" id="L317">                Properties properties = new Properties();</span>
-<span class="fc" id="L318">                try (InputStream in = Files.newInputStream(file)) {</span>
-<span class="fc" id="L319">                    properties.load(in);</span>
-<span class="nc" id="L320">                } catch (IOException | IllegalArgumentException e) {</span>
-<span class="nc" id="L321">                    notes.add(&quot;measurements: could not read &quot; + file + &quot;: &quot; + e);</span>
-<span class="nc" id="L322">                    continue;</span>
-<span class="fc" id="L323">                }</span>
-<span class="fc bfc" id="L324" title="All 2 branches covered.">                for (String key : new TreeSet&lt;&gt;(properties.stringPropertyNames())) {</span>
+<span class="fc" id="L310">            try (Stream&lt;Path&gt; entries = Files.list(directory)) {</span>
+<span class="fc" id="L311">                files = entries</span>
+<span class="fc" id="L312">                        .filter(path -&gt; path.getFileName().toString().endsWith(MEASUREMENTS_SUFFIX))</span>
+<span class="fc" id="L313">                        .sorted()</span>
+<span class="fc" id="L314">                        .toList();</span>
+<span class="nc" id="L315">            } catch (IOException e) {</span>
+<span class="nc" id="L316">                notes.add(&quot;measurements: could not list &quot; + directory + &quot;: &quot; + e);</span>
+<span class="nc" id="L317">                continue;</span>
+<span class="fc" id="L318">            }</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">            for (Path file : files) {</span>
+<span class="fc" id="L320">                Properties properties = new Properties();</span>
+<span class="fc" id="L321">                try (InputStream in = Files.newInputStream(file)) {</span>
+<span class="fc" id="L322">                    properties.load(in);</span>
+<span class="nc" id="L323">                } catch (IOException | IllegalArgumentException e) {</span>
+<span class="nc" id="L324">                    notes.add(&quot;measurements: could not read &quot; + file + &quot;: &quot; + e);</span>
+<span class="nc" id="L325">                    continue;</span>
+<span class="fc" id="L326">                }</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">                for (String key : new TreeSet&lt;&gt;(properties.stringPropertyNames())) {</span>
                     double value;
                     try {
-<span class="fc" id="L327">                        value = Double.parseDouble(properties.getProperty(key).strip());</span>
-<span class="fc" id="L328">                    } catch (NumberFormatException e) {</span>
-<span class="fc" id="L329">                        continue;</span>
-<span class="fc" id="L330">                    }</span>
-<span class="pc bpc" id="L331" title="2 of 4 branches missed.">                    if (Double.isNaN(value) || Double.isInfinite(value)) {</span>
-<span class="nc" id="L332">                        continue;</span>
+<span class="fc" id="L330">                        value = Double.parseDouble(properties.getProperty(key).strip());</span>
+<span class="fc" id="L331">                    } catch (NumberFormatException e) {</span>
+<span class="fc" id="L332">                        continue;</span>
+<span class="fc" id="L333">                    }</span>
+<span class="pc bpc" id="L334" title="2 of 4 branches missed.">                    if (Double.isNaN(value) || Double.isInfinite(value)) {</span>
+<span class="nc" id="L335">                        continue;</span>
                     }
-<span class="fc bfc" id="L334" title="All 2 branches covered.">                    if (values.containsKey(key)) {</span>
-<span class="fc" id="L335">                        notes.add(&quot;measurements: &quot; + key + &quot; in &quot; + module.name() + &quot;/&quot; + file.getFileName()</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">                    if (values.containsKey(key)) {</span>
+<span class="fc" id="L338">                        notes.add(&quot;measurements: &quot; + key + &quot; in &quot; + module.name() + &quot;/&quot; + file.getFileName()</span>
                                 + &quot; repeats an earlier value and was not used&quot;);
-<span class="fc" id="L337">                        continue;</span>
+<span class="fc" id="L340">                        continue;</span>
                     }
-<span class="fc" id="L339">                    values.put(key, value);</span>
-<span class="fc" id="L340">                }</span>
-<span class="fc" id="L341">            }</span>
-<span class="fc" id="L342">        }</span>
-<span class="fc" id="L343">    }</span>
+<span class="fc" id="L342">                    values.put(key, value);</span>
+<span class="fc" id="L343">                }</span>
+<span class="fc" id="L344">            }</span>
+<span class="fc" id="L345">        }</span>
+<span class="fc" id="L346">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

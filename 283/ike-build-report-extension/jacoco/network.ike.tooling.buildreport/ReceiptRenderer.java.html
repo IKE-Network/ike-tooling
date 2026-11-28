@@ -1,0 +1,1211 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang=""><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="stylesheet" href="jacoco-resources/ike-theme.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReceiptRenderer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><a href="../index.html" style="font-weight:bold;margin-right:8px">← Project Site</a> | <span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">IKE Build-Report Extension</a> &gt; <a href="index.source.html" class="el_package">network.ike.tooling.buildreport</a> &gt; <span class="el_source">ReceiptRenderer.java</span></div><h1>ReceiptRenderer.java</h1><pre class="source lang-java linenums">package network.ike.tooling.buildreport;
+
+import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Renders a {@link LedgerEvaluation} as the {@code ike꞉build-report.md}
+ * receipt, in the house {@code ws꞉*.md} receipt style: a title line, a
+ * tool/version/timestamp line, then only the sections that have content.
+ *
+ * &lt;p&gt;The receipt reads top-down as &quot;what happened, then what needs
+ * you&quot;: the work the session did and how long it took, the findings
+ * the ledger evaluates, and last the console's warnings folded to one
+ * line per distinct message.&lt;/p&gt;
+ */
+public final class ReceiptRenderer {
+
+<span class="fc" id="L26">    private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern(&quot;yyyy-MM-dd HH:mm:ss&quot;);</span>
+
+    /** How many occurrences of one key the receipt lists before summarizing. */
+    private static final int MAX_OCCURRENCES = 5;
+
+    /*
+     * Status markers. Markdown has no colour of its own, and inline
+     * HTML styling is stripped by most renderers, so the receipt carries
+     * colour as emoji: they survive the IDE preview, GitHub, and a plain
+     * terminal alike. The palette is the one test harnesses and Maven's
+     * console have taught: green passed, red failed, yellow warns, blue
+     * informs.
+     */
+    private static final String GREEN = &quot;🟢&quot;;
+    private static final String RED = &quot;🔴&quot;;
+    private static final String YELLOW = &quot;🟡&quot;;
+    private static final String BLUE = &quot;🔵&quot;;
+    private static final String NEUTRAL = &quot;⚪&quot;;
+
+    /**
+     * Marks a module still building in a live receipt. Deliberately not
+     * a coloured circle: beside rows of them, one more circle with a
+     * time reads as one more finished module.
+     */
+    private static final String IN_PROGRESS = &quot;⏳&quot;;
+
+<span class="fc" id="L52">    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern(&quot;HH:mm:ss&quot;);</span>
+
+    /** How many plugin goals the timing table lists. */
+    private static final int MAX_GOAL_TIMES = 10;
+
+    /** How many distinct console messages the receipt lists before summarizing. */
+    private static final int MAX_CONSOLE_ITEMS = 25;
+
+    /** How many module names one console message lists before counting the rest. */
+    private static final int MAX_CONSOLE_MODULES = 3;
+
+    /**
+     * How one ignore rule fared in a session.
+     *
+     * @param rule     the rule from the ledger
+     * @param lines    how many console lines it ignored
+     */
+<span class="fc" id="L69">    public record Ignored(ConsoleIgnore rule, int lines) {</span>
+    }
+
+    /**
+     * How one outstanding console entry fared in a session.
+     *
+     * @param entry the entry from the ledger
+     * @param lines how many counted warning lines it covered; zero means it
+     *              can be taken off the list
+     */
+<span class="fc" id="L79">    public record Outstanding(ConsoleOutstanding entry, int lines) {</span>
+    }
+
+    /**
+     * The console's warnings and errors, consolidated.
+     *
+     * @param captured       whether console output could be listened to at all
+     * @param items          one item per distinct message that counts, most
+     *                       significant first
+     * @param overflow       lines counted but not kept once the collector was full
+     * @param moduleWarnings counted warning lines keyed by module artifact id
+     * @param ignored        every ignore rule with what it ignored, in ledger order
+     * @param outstanding    every outstanding entry with what it covered, in ledger order
+     * @param newKinds       the counted warnings no outstanding entry covers: new
+     *                       kinds, which gate in {@code mode: gate}
+     */
+<span class="fc" id="L95">    public record Console(</span>
+            boolean captured,
+            List&lt;ConsoleMessages.Item&gt; items,
+            int overflow,
+            Map&lt;String, Integer&gt; moduleWarnings,
+            List&lt;Ignored&gt; ignored,
+            List&lt;Outstanding&gt; outstanding,
+            List&lt;ConsoleMessages.Item&gt; newKinds) {
+
+        /** The kind of a test class's skips, which the {@code tests.skipped} measure gates instead. */
+        private static final String TESTS_SKIPPED = &quot;tests: skipped&quot;;
+
+        /** A console that was listened to and stayed quiet. */
+<span class="fc" id="L108">        public static final Console QUIET = new Console(true, List.of(), 0, Map.of(), List.of());</span>
+
+        /**
+         * A console read without outstanding entries, in which no warning is a new kind.
+         *
+         * @param captured       whether console output could be listened to at all
+         * @param items          one item per distinct message that counts
+         * @param overflow       lines counted but not kept once the collector was full
+         * @param moduleWarnings counted warning lines keyed by module artifact id
+         * @param ignored        every ignore rule with what it ignored
+         */
+        public Console(boolean captured, List&lt;ConsoleMessages.Item&gt; items, int overflow,
+                       Map&lt;String, Integer&gt; moduleWarnings, List&lt;Ignored&gt; ignored) {
+<span class="fc" id="L121">            this(captured, items, overflow, moduleWarnings, ignored, List.of(), List.of());</span>
+<span class="fc" id="L122">        }</span>
+
+        /**
+         * Sorts collected messages as {@link #of(boolean, List, int, List, List)} does, with no
+         * outstanding entries: every counted warning is then a new kind.
+         *
+         * @param captured whether console output could be listened to at all
+         * @param all      every distinct message the session printed
+         * @param overflow lines counted but not kept once the collector was full
+         * @param rules    the ledger's console ignore rules
+         * @return the console as the receipt presents it
+         */
+        public static Console of(
+                boolean captured, List&lt;ConsoleMessages.Item&gt; all, int overflow, List&lt;ConsoleIgnore&gt; rules) {
+<span class="fc" id="L136">            return of(captured, all, overflow, rules, List.of());</span>
+        }
+
+        /**
+         * Sorts collected messages into those that count and those the
+         * ledger's ignore rules set aside.
+         *
+         * @param captured whether console output could be listened to at all
+         * @param all      every distinct message the session printed
+         * @param overflow    lines counted but not kept once the collector was full
+         * @param rules       the ledger's console ignore rules
+         * @param outstanding the ledger's outstanding console entries
+         * @return the console as the receipt presents it
+         */
+        public static Console of(boolean captured, List&lt;ConsoleMessages.Item&gt; all, int overflow,
+                                 List&lt;ConsoleIgnore&gt; rules, List&lt;ConsoleOutstanding&gt; outstanding) {
+<span class="fc" id="L152">            int[] ignoredLines = new int[rules.size()];</span>
+<span class="fc" id="L153">            int[] outstandingLines = new int[outstanding.size()];</span>
+<span class="fc" id="L154">            List&lt;ConsoleMessages.Item&gt; newKinds = new java.util.ArrayList&lt;&gt;();</span>
+<span class="fc" id="L155">            List&lt;ConsoleMessages.Item&gt; counted = new java.util.ArrayList&lt;&gt;();</span>
+<span class="fc" id="L156">            Map&lt;String, Integer&gt; moduleWarnings = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">            for (ConsoleMessages.Item item : all) {</span>
+<span class="fc" id="L158">                int rule = 0;</span>
+<span class="fc bfc" id="L159" title="All 4 branches covered.">                while (rule &lt; rules.size() &amp;&amp; !rules.get(rule).ignores(item)) {</span>
+<span class="fc" id="L160">                    rule++;</span>
+                }
+<span class="fc bfc" id="L162" title="All 2 branches covered.">                if (rule &lt; rules.size()) {</span>
+<span class="fc" id="L163">                    ignoredLines[rule] += item.count();</span>
+<span class="fc" id="L164">                    continue;</span>
+                }
+<span class="fc" id="L166">                counted.add(item);</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">                if (item.level() == ConsoleMessages.Level.WARNING) {</span>
+<span class="fc" id="L168">                    item.modules().forEach((module, lines) -&gt; moduleWarnings.merge(module, lines, Integer::sum));</span>
+<span class="fc" id="L169">                    int entry = 0;</span>
+<span class="fc bfc" id="L170" title="All 4 branches covered.">                    while (entry &lt; outstanding.size() &amp;&amp; !outstanding.get(entry).covers(item)) {</span>
+<span class="fc" id="L171">                        entry++;</span>
+                    }
+<span class="fc bfc" id="L173" title="All 2 branches covered.">                    if (entry &lt; outstanding.size()) {</span>
+<span class="fc" id="L174">                        outstandingLines[entry] += item.count();</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">                    } else if (!TESTS_SKIPPED.equals(item.kind())) {</span>
+<span class="fc" id="L176">                        newKinds.add(item);</span>
+                    }
+                }
+<span class="fc" id="L179">            }</span>
+<span class="fc" id="L180">            List&lt;Ignored&gt; ignored = new java.util.ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L181" title="All 2 branches covered.">            for (int rule = 0; rule &lt; rules.size(); rule++) {</span>
+<span class="fc" id="L182">                ignored.add(new Ignored(rules.get(rule), ignoredLines[rule]));</span>
+            }
+<span class="fc" id="L184">            List&lt;Outstanding&gt; covered = new java.util.ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">            for (int entry = 0; entry &lt; outstanding.size(); entry++) {</span>
+<span class="fc" id="L186">                covered.add(new Outstanding(outstanding.get(entry), outstandingLines[entry]));</span>
+            }
+<span class="fc" id="L188">            return new Console(captured, List.copyOf(counted), overflow, moduleWarnings, List.copyOf(ignored),</span>
+<span class="fc" id="L189">                    List.copyOf(covered), List.copyOf(newKinds));</span>
+        }
+
+        /**
+         * The new kinds as findings, for the ledger to evaluate: each is keyed by its kind and a digest of
+         * its text, so it is the same finding in every session that prints it, and it gates in
+         * {@code mode: gate} like any finding the ledger has no entry for.
+         *
+         * @return one finding per new kind
+         */
+        public List&lt;Finding&gt; newKindFindings() {
+<span class="fc" id="L200">            List&lt;Finding&gt; findings = new java.util.ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">            for (ConsoleMessages.Item item : newKinds) {</span>
+<span class="pc bpc" id="L202" title="1 of 2 branches missed.">                String kind = item.kind().isEmpty() ? &quot;message&quot; : item.kind().replaceAll(&quot;[^A-Za-z0-9.-]+&quot;, &quot;-&quot;);</span>
+<span class="fc" id="L203">                findings.add(new Finding(FindingCategory.CONSOLE, Severity.WARNING,</span>
+<span class="fc" id="L204">                        &quot;console/&quot; + kind + &quot;/&quot; + digest(item.message()),</span>
+<span class="fc" id="L205">                        item.count() + &quot;× &quot; + item.message()));</span>
+<span class="fc" id="L206">            }</span>
+<span class="fc" id="L207">            return findings;</span>
+        }
+
+        private static String digest(String message) {
+            try {
+<span class="fc" id="L212">                byte[] hash = java.security.MessageDigest.getInstance(&quot;SHA-256&quot;)</span>
+<span class="fc" id="L213">                        .digest(message.getBytes(java.nio.charset.StandardCharsets.UTF_8));</span>
+<span class="fc" id="L214">                return java.util.HexFormat.of().formatHex(hash, 0, 4);</span>
+<span class="nc" id="L215">            } catch (java.security.NoSuchAlgorithmException impossible) {</span>
+<span class="nc" id="L216">                throw new IllegalStateException(impossible);</span>
+            }
+        }
+
+        private int lines(ConsoleMessages.Level level) {
+<span class="fc" id="L221">            return items.stream()</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">                    .filter(item -&gt; item.level() == level)</span>
+<span class="fc" id="L223">                    .mapToInt(ConsoleMessages.Item::count)</span>
+<span class="fc" id="L224">                    .sum();</span>
+        }
+
+        private int ignoredLines() {
+<span class="fc" id="L228">            return ignored.stream().mapToInt(Ignored::lines).sum();</span>
+        }
+    }
+
+    private ReceiptRenderer() {
+    }
+
+    /**
+     * Renders a receipt that carries findings only, with no build
+     * overview and a quiet console.
+     *
+     * @param toolVersion the extension version stamped under the title
+     * @param timestamp   the session-end time stamped under the title
+     * @param mode        the ledger's declared enforcement posture
+     * @param ledgerNote  a one-line ledger status; empty when the ledger
+     *                    loaded cleanly
+     * @param evaluation  the section content
+     * @return the receipt as Markdown
+     */
+    public static String render(
+            String toolVersion,
+            ZonedDateTime timestamp,
+            LedgerMode mode,
+            String ledgerNote,
+            LedgerEvaluation evaluation) {
+<span class="fc" id="L253">        return render(toolVersion, timestamp, mode, ledgerNote, evaluation, null, Console.QUIET);</span>
+    }
+
+    /**
+     * Renders the receipt.
+     *
+     * @param toolVersion the extension version stamped under the title
+     * @param timestamp   the session-end time stamped under the title
+     * @param mode        the ledger's declared enforcement posture
+     * @param ledgerNote  a one-line ledger status (for example a parse
+     *                    failure); empty when the ledger loaded cleanly
+     * @param evaluation  the section content
+     * @param overview    what the session built and how long it took;
+     *                    null omits the BUILD section
+     * @param console     the console's consolidated warnings and errors
+     * @return the receipt as Markdown
+     */
+    public static String render(
+            String toolVersion,
+            ZonedDateTime timestamp,
+            LedgerMode mode,
+            String ledgerNote,
+            LedgerEvaluation evaluation,
+            BuildActivity.Overview overview,
+            Console console) {
+<span class="fc" id="L278">        return render(toolVersion, timestamp, mode, ledgerNote, evaluation, overview, console, null);</span>
+    }
+
+    /**
+     * Renders the receipt, measures included.
+     *
+     * @param toolVersion   the extension version stamped under the title
+     * @param timestamp     the session-end time stamped under the title
+     * @param mode          the ledger's declared enforcement posture
+     * @param ledgerNote    a one-line ledger status (for example a parse
+     *                      failure); empty when the ledger loaded cleanly
+     * @param evaluation    the section content
+     * @param overview      what the session built and how long it took;
+     *                      null omits the BUILD section
+     * @param console       the console's consolidated warnings and errors
+     * @param measureReport the session's measures with the ledger's
+     *                      verdict on each bound; null omits the MEASURES
+     *                      section
+     * @return the receipt as Markdown
+     */
+    public static String render(
+            String toolVersion,
+            ZonedDateTime timestamp,
+            LedgerMode mode,
+            String ledgerNote,
+            LedgerEvaluation evaluation,
+            BuildActivity.Overview overview,
+            Console console,
+            MeasureReport measureReport) {
+<span class="fc" id="L307">        Objects.requireNonNull(evaluation, &quot;evaluation&quot;);</span>
+<span class="fc" id="L308">        Objects.requireNonNull(console, &quot;console&quot;);</span>
+<span class="fc" id="L309">        StringBuilder out = new StringBuilder(1024);</span>
+<span class="fc" id="L310">        out.append(&quot;# ike:build-report\n&quot;);</span>
+<span class="fc" id="L311">        out.append('_').append(STAMP.format(timestamp))</span>
+<span class="fc" id="L312">                .append(&quot; · ike-build-report-extension &quot;).append(toolVersion)</span>
+<span class="fc" id="L313">                .append(&quot; · mode: &quot;).append(mode.name().toLowerCase(java.util.Locale.ROOT))</span>
+<span class="fc" id="L314">                .append(&quot;_\n\n&quot;);</span>
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        if (!ledgerNote.isBlank()) {</span>
+<span class="fc bfc" id="L316" title="All 2 branches covered.">            for (String line : ledgerNote.strip().split(&quot;\n&quot;)) {</span>
+<span class="fc" id="L317">                out.append(&quot;&gt; &quot;).append(noteMarker(line.strip())).append(' ')</span>
+<span class="fc" id="L318">                        .append(line.strip()).append('\n');</span>
+            }
+<span class="fc" id="L320">            out.append('\n');</span>
+        }
+
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        renderBuild(out, overview, !evaluation.failures().isEmpty(), console.moduleWarnings(), null);</span>
+<span class="fc" id="L324">        renderMeasures(out, measureReport);</span>
+<span class="fc" id="L325">        renderFailures(out, evaluation.failures());</span>
+<span class="fc" id="L326">        renderAttention(out, evaluation.attention());</span>
+<span class="fc" id="L327">        renderAccepted(out, evaluation.accepted());</span>
+<span class="fc" id="L328">        renderRatchet(out, evaluation.ratchet());</span>
+<span class="fc" id="L329">        renderConsole(out, console);</span>
+<span class="fc" id="L330">        renderSummary(out, evaluation, console);</span>
+<span class="fc" id="L331">        renderRemediation(out, evaluation);</span>
+<span class="fc" id="L332">        return out.toString();</span>
+    }
+
+    /**
+     * Renders the receipt of a build still in progress: the work so far
+     * and the console so far.
+     *
+     * &lt;p&gt;Findings and the gate verdict are left to the final receipt —
+     * comparing a partial build against the ledger's expected counts
+     * would report shortfalls that are only a matter of time.&lt;/p&gt;
+     *
+     * @param toolVersion the extension version stamped under the title
+     * @param timestamp   the time of this update, by which a reader can
+     *                    tell a live receipt from one a killed build left
+     * @param overview    what the session has built so far
+     * @param console     the console's warnings and errors so far
+     * @return the receipt as Markdown
+     */
+    public static String renderLive(
+            String toolVersion, ZonedDateTime timestamp, BuildActivity.Overview overview, Console console) {
+<span class="fc" id="L352">        StringBuilder out = new StringBuilder(1024);</span>
+<span class="fc" id="L353">        out.append(&quot;# ike:build-report\n&quot;);</span>
+<span class="fc" id="L354">        out.append('_').append(STAMP.format(timestamp))</span>
+<span class="fc" id="L355">                .append(&quot; · ike-build-report-extension &quot;).append(toolVersion)</span>
+<span class="fc" id="L356">                .append(&quot; · live_\n\n&quot;);</span>
+<span class="fc" id="L357">        renderBuild(out, overview, false, console.moduleWarnings(), CLOCK.format(timestamp));</span>
+<span class="fc" id="L358">        renderConsole(out, console);</span>
+<span class="fc" id="L359">        out.append(&quot;_Updated as the build runs; findings and the gate verdict are added when it\n&quot;);</span>
+<span class="fc" id="L360">        out.append(&quot;ends. A receipt still RUNNING long after the time above was left by a build\n&quot;);</span>
+<span class="fc" id="L361">        out.append(&quot;that was killed._\n&quot;);</span>
+<span class="fc" id="L362">        return out.toString();</span>
+    }
+
+    /**
+     * Renders what the session did: the invocation, the outcome, the
+     * wall time, each module with its own time, and the goals the time
+     * went to.
+     */
+    private static void renderBuild(
+            StringBuilder out,
+            BuildActivity.Overview overview,
+            boolean failed,
+            Map&lt;String, Integer&gt; moduleWarnings,
+            String liveAsOf) {
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        boolean live = liveAsOf != null;</span>
+<span class="fc bfc" id="L377" title="All 2 branches covered.">        if (overview == null) {</span>
+<span class="fc" id="L378">            return;</span>
+        }
+<span class="fc" id="L380">        long built = overview.count(BuildActivity.ModuleResult.BUILT);</span>
+<span class="pc bpc" id="L381" title="1 of 4 branches missed.">        boolean unsuccessful = failed || overview.count(BuildActivity.ModuleResult.FAILED) &gt; 0;</span>
+<span class="fc" id="L382">        out.append(&quot;## BUILD\n\n&quot;);</span>
+<span class="fc bfc" id="L383" title="All 2 branches covered.">        if (live) {</span>
+<span class="fc" id="L384">            out.append(IN_PROGRESS).append(&quot; **RUNNING** as of &quot;).append(liveAsOf).append(&quot;, &quot;);</span>
+        } else {
+<span class="fc bfc" id="L386" title="All 2 branches covered.">            out.append(unsuccessful ? RED : GREEN)</span>
+<span class="fc bfc" id="L387" title="All 2 branches covered.">                    .append(&quot; **&quot;).append(unsuccessful ? &quot;FAILED&quot; : &quot;SUCCESS&quot;).append(&quot;** in &quot;);</span>
+        }
+<span class="fc" id="L389">        out.append(formatDuration(overview.wallTime())).append(&quot; — &quot;);</span>
+<span class="pc bpc" id="L390" title="1 of 2 branches missed.">        if (overview.modules().isEmpty()) {</span>
+<span class="nc" id="L391">            out.append(&quot;no modules were reached&quot;);</span>
+        } else {
+<span class="fc" id="L393">            out.append(built).append(&quot; of &quot;).append(overview.modules().size()).append(&quot; module(s) built&quot;);</span>
+<span class="fc bfc" id="L394" title="All 2 branches covered.">            appendCount(out, overview, BuildActivity.ModuleResult.BUILDING, live ? &quot;building&quot; : &quot;interrupted&quot;);</span>
+<span class="fc" id="L395">            appendCount(out, overview, BuildActivity.ModuleResult.FAILED, &quot;failed&quot;);</span>
+<span class="fc" id="L396">            appendCount(out, overview, BuildActivity.ModuleResult.SKIPPED, &quot;skipped&quot;);</span>
+<span class="fc bfc" id="L397" title="All 2 branches covered.">            appendCount(out, overview, BuildActivity.ModuleResult.NOT_BUILT, live ? &quot;pending&quot; : &quot;not reached&quot;);</span>
+        }
+<span class="fc" id="L399">        out.append(&quot;\n\n&quot;);</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">        if (live) {</span>
+            // The modules in flight, pulled out of the list: in a large
+            // reactor they are otherwise a few rows among a hundred.
+<span class="fc bfc" id="L403" title="All 2 branches covered.">            for (BuildActivity.Module module : overview.modules()) {</span>
+<span class="fc bfc" id="L404" title="All 2 branches covered.">                if (module.result() == BuildActivity.ModuleResult.BUILDING) {</span>
+<span class="fc" id="L405">                    out.append(&quot;- &quot;).append(IN_PROGRESS).append(&quot; now building: **&quot;)</span>
+<span class="fc" id="L406">                            .append(module.name()).append(&quot;**&quot;);</span>
+<span class="pc bpc" id="L407" title="1 of 2 branches missed.">                    if (!module.goal().isEmpty()) {</span>
+<span class="fc" id="L408">                        out.append(&quot; — &quot;).append(module.goal());</span>
+                    }
+<span class="fc" id="L410">                    out.append(&quot;, &quot;).append(formatDuration(module.time())).append(&quot; so far\n&quot;);</span>
+                }
+<span class="fc" id="L412">            }</span>
+        }
+<span class="fc" id="L414">        out.append(&quot;- invocation: `mvn&quot;);</span>
+<span class="fc bfc" id="L415" title="All 2 branches covered.">        for (String goal : overview.goals()) {</span>
+<span class="fc" id="L416">            out.append(' ').append(goal);</span>
+<span class="fc" id="L417">        }</span>
+<span class="fc" id="L418">        out.append(&quot;`\n&quot;);</span>
+<span class="fc bfc" id="L419" title="All 2 branches covered.">        if (!overview.profiles().isEmpty()) {</span>
+<span class="fc" id="L420">            out.append(&quot;- profiles: &quot;).append(String.join(&quot;, &quot;, overview.profiles())).append('\n');</span>
+        }
+<span class="fc" id="L422">        out.append(&quot;- environment: &quot;);</span>
+<span class="fc bfc" id="L423" title="All 2 branches covered.">        if (!overview.mavenVersion().isBlank()) {</span>
+<span class="fc" id="L424">            out.append(&quot;Maven &quot;).append(overview.mavenVersion()).append(&quot; · &quot;);</span>
+        }
+<span class="fc" id="L426">        out.append(&quot;JDK &quot;).append(overview.javaVersion()).append(&quot; · &quot;)</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">                .append(overview.threads()).append(overview.threads() == 1 ? &quot; thread&quot; : &quot; threads&quot;)</span>
+<span class="fc" id="L428">                .append(&quot;\n\n&quot;);</span>
+
+        // Fenced text rather than Markdown tables: a table's grid is drawn
+        // by each viewer's stylesheet, while fenced text looks the same in
+        // the IDE preview, on GitHub, and in a terminal. The fixed-width
+        // columns come first and the name last, so no name, however long,
+        // can push a column out of line.
+<span class="pc bpc" id="L435" title="1 of 2 branches missed.">        if (!overview.modules().isEmpty()) {</span>
+<span class="fc" id="L436">            out.append(&quot;```\n&quot;);</span>
+<span class="fc bfc" id="L437" title="All 2 branches covered.">            for (BuildActivity.Module module : overview.modules()) {</span>
+<span class="fc" id="L438">                int warnings = moduleWarnings.getOrDefault(module.name(), 0);</span>
+<span class="fc bfc" id="L439" title="All 2 branches covered.">                boolean ran = module.result() == BuildActivity.ModuleResult.BUILT</span>
+<span class="fc bfc" id="L440" title="All 2 branches covered.">                        || module.result() == BuildActivity.ModuleResult.BUILDING</span>
+<span class="fc bfc" id="L441" title="All 2 branches covered.">                        || module.result() == BuildActivity.ModuleResult.FAILED;</span>
+<span class="fc" id="L442">                out.append(marker(module.result(), warnings, live))</span>
+<span class="fc" id="L443">                        .append(String.format(java.util.Locale.ROOT, &quot; %8s%s &quot;,</span>
+<span class="fc bfc" id="L444" title="All 2 branches covered.">                                ran ? formatDuration(module.time()) : &quot;—&quot;,</span>
+<span class="fc bfc" id="L445" title="All 4 branches covered.">                                live &amp;&amp; module.result() == BuildActivity.ModuleResult.BUILDING ? &quot;…&quot; : &quot; &quot;))</span>
+<span class="fc" id="L446">                        .append(module.name())</span>
+<span class="fc" id="L447">                        .append(remark(module, warnings, live))</span>
+<span class="fc" id="L448">                        .append('\n');</span>
+<span class="fc" id="L449">            }</span>
+<span class="fc" id="L450">            out.append(&quot;```\n\n&quot;);</span>
+<span class="pc bpc" id="L451" title="1 of 4 branches missed.">            if (overview.threads() &gt; 1 &amp;&amp; overview.modules().size() &gt; 1) {</span>
+<span class="fc" id="L452">                out.append(&quot;Modules built in parallel, so their times overlap and sum to more than\n&quot;);</span>
+<span class="fc" id="L453">                out.append(&quot;the wall time.\n\n&quot;);</span>
+            }
+        }
+
+<span class="fc bfc" id="L457" title="All 2 branches covered.">        if (!overview.goalTimes().isEmpty()) {</span>
+<span class="fc" id="L458">            int shown = Math.min(overview.goalTimes().size(), MAX_GOAL_TIMES);</span>
+<span class="fc" id="L459">            out.append(&quot;Where the time went, by plugin goal across all modules:\n\n&quot;);</span>
+<span class="fc" id="L460">            out.append(&quot;```\n&quot;);</span>
+<span class="fc bfc" id="L461" title="All 2 branches covered.">            for (BuildActivity.GoalTime goal : overview.goalTimes().subList(0, shown)) {</span>
+<span class="fc" id="L462">                out.append(String.format(java.util.Locale.ROOT, &quot;%8s %5d×  &quot;,</span>
+<span class="fc" id="L463">                                formatDuration(goal.time()), goal.executions()))</span>
+<span class="fc" id="L464">                        .append(goal.goal()).append('\n');</span>
+<span class="fc" id="L465">            }</span>
+<span class="pc bpc" id="L466" title="1 of 2 branches missed.">            if (overview.goalTimes().size() &gt; shown) {</span>
+<span class="nc" id="L467">                Duration rest = Duration.ZERO;</span>
+                for (BuildActivity.GoalTime goal
+<span class="nc bnc" id="L469" title="All 2 branches missed.">                        : overview.goalTimes().subList(shown, overview.goalTimes().size())) {</span>
+<span class="nc" id="L470">                    rest = rest.plus(goal.time());</span>
+<span class="nc" id="L471">                }</span>
+<span class="nc" id="L472">                out.append(String.format(java.util.Locale.ROOT, &quot;%8s %6s  &quot;, formatDuration(rest), &quot;&quot;))</span>
+<span class="nc" id="L473">                        .append(&quot;… &quot;).append(overview.goalTimes().size() - shown)</span>
+<span class="nc" id="L474">                        .append(&quot; further goal(s)\n&quot;);</span>
+            }
+<span class="fc" id="L476">            out.append(&quot;```\n\n&quot;);</span>
+        }
+<span class="fc" id="L478">    }</span>
+
+    private static void appendCount(
+            StringBuilder out, BuildActivity.Overview overview, BuildActivity.ModuleResult result, String label) {
+<span class="fc" id="L482">        long count = overview.count(result);</span>
+<span class="fc bfc" id="L483" title="All 2 branches covered.">        if (count &gt; 0) {</span>
+<span class="fc" id="L484">            out.append(&quot;, &quot;).append(count).append(' ').append(label);</span>
+        }
+<span class="fc" id="L486">    }</span>
+
+    /**
+     * Picks a module's marker. Yellow is kept for one meaning — built,
+     * but with warnings on the console — so a skipped module is neutral.
+     */
+    private static String marker(BuildActivity.ModuleResult result, int warnings, boolean live) {
+<span class="fc bfc" id="L493" title="All 4 branches covered.">        return switch (result) {</span>
+<span class="fc bfc" id="L494" title="All 2 branches covered.">            case BUILT -&gt; warnings &gt; 0 ? YELLOW : GREEN;</span>
+<span class="pc bpc" id="L495" title="1 of 2 branches missed.">            case BUILDING -&gt; live ? IN_PROGRESS : NEUTRAL;</span>
+<span class="fc" id="L496">            case FAILED -&gt; RED;</span>
+<span class="fc" id="L497">            case SKIPPED, NOT_BUILT -&gt; NEUTRAL;</span>
+        };
+    }
+
+    /**
+     * Words a module's line only when it is not a plain success: the
+     * marker already says &quot;built&quot;, but a reader who cannot tell the
+     * colours apart, or who is searching the raw text, needs the
+     * exceptions spelled out.
+     */
+    private static String remark(BuildActivity.Module module, int warnings, boolean live) {
+<span class="pc bpc" id="L508" title="1 of 5 branches missed.">        return switch (module.result()) {</span>
+<span class="fc bfc" id="L509" title="All 2 branches covered.">            case BUILT -&gt; warnings &gt; 0 ? &quot;  &quot; + warnings + &quot; warning(s)&quot; : &quot;&quot;;</span>
+<span class="pc bpc" id="L510" title="1 of 2 branches missed.">            case BUILDING -&gt; !live ? &quot;  interrupted&quot;</span>
+<span class="pc bpc" id="L511" title="1 of 2 branches missed.">                    : module.goal().isEmpty() ? &quot;  STILL BUILDING&quot; : &quot;  STILL BUILDING — &quot; + module.goal();</span>
+<span class="fc" id="L512">            case FAILED -&gt; &quot;  FAILED&quot;;</span>
+<span class="nc" id="L513">            case SKIPPED -&gt; &quot;  skipped&quot;;</span>
+<span class="fc bfc" id="L514" title="All 2 branches covered.">            case NOT_BUILT -&gt; live ? &quot;  pending&quot; : &quot;  not reached&quot;;</span>
+        };
+    }
+
+    /**
+     * Picks the marker for one line of the note under the title: the
+     * gate's verdict, or a ledger that could not be used.
+     */
+    private static String noteMarker(String line) {
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        if (line.startsWith(&quot;gate: clean&quot;)) {</span>
+<span class="fc" id="L524">            return GREEN;</span>
+        }
+<span class="pc bpc" id="L526" title="2 of 4 branches missed.">        if (line.startsWith(&quot;gate: FAILING&quot;) || line.startsWith(&quot;gate: build already failed&quot;)) {</span>
+<span class="nc" id="L527">            return RED;</span>
+        }
+<span class="fc" id="L529">        return YELLOW;</span>
+    }
+
+    /**
+     * Formats a duration the way a reader says it: {@code 0.4s},
+     * {@code 12.3s}, {@code 4m 12s}, {@code 1h 02m}.
+     */
+    static String formatDuration(Duration duration) {
+<span class="fc" id="L537">        long millis = Math.max(0L, duration.toMillis());</span>
+<span class="fc bfc" id="L538" title="All 2 branches covered.">        if (millis &lt; 60_000L) {</span>
+<span class="fc" id="L539">            return String.format(java.util.Locale.ROOT, &quot;%.1fs&quot;, millis / 1000.0);</span>
+        }
+<span class="fc" id="L541">        long seconds = Math.round(millis / 1000.0);</span>
+<span class="pc bpc" id="L542" title="1 of 2 branches missed.">        if (seconds &lt; 3600L) {</span>
+<span class="fc" id="L543">            return String.format(java.util.Locale.ROOT, &quot;%dm %02ds&quot;, seconds / 60, seconds % 60);</span>
+        }
+<span class="nc" id="L545">        return String.format(java.util.Locale.ROOT, &quot;%dh %02dm&quot;, seconds / 3600, (seconds % 3600) / 60);</span>
+    }
+
+    /**
+     * Renders the console's warnings and errors, one line per distinct
+     * message with its count and where it came from.
+     */
+    private static void renderConsole(StringBuilder out, Console console) {
+<span class="fc bfc" id="L553" title="All 2 branches covered.">        if (!console.captured()) {</span>
+<span class="fc" id="L554">            out.append(&quot;## &quot;).append(YELLOW).append(&quot; CONSOLE\n\n&quot;);</span>
+<span class="fc" id="L555">            out.append(&quot;Console warnings were not captured — this Maven does not expose the log\n&quot;);</span>
+<span class="fc" id="L556">            out.append(&quot;sink the extension listens on.\n\n&quot;);</span>
+<span class="fc" id="L557">            return;</span>
+        }
+<span class="pc bpc" id="L559" title="2 of 6 branches missed.">        if (console.items().isEmpty() &amp;&amp; console.ignored().isEmpty() &amp;&amp; console.outstanding().isEmpty()) {</span>
+<span class="fc" id="L560">            return;</span>
+        }
+<span class="pc bpc" id="L562" title="1 of 2 branches missed.">        out.append(&quot;## &quot;).append(console.items().isEmpty() ? BLUE : YELLOW).append(&quot; CONSOLE\n\n&quot;);</span>
+<span class="pc bpc" id="L563" title="1 of 2 branches missed.">        if (!console.items().isEmpty()) {</span>
+<span class="fc" id="L564">            renderConsoleItems(out, console);</span>
+        }
+<span class="fc bfc" id="L566" title="All 2 branches covered.">        if (!console.ignored().isEmpty()) {</span>
+<span class="fc" id="L567">            out.append(&quot;Ignored by `&quot;).append(ReportSession.LEDGER_RELATIVE_PATH)</span>
+<span class="fc" id="L568">                    .append(&quot;` — shown here, counted nowhere:\n\n&quot;);</span>
+<span class="fc bfc" id="L569" title="All 2 branches covered.">            for (Ignored ignored : console.ignored()) {</span>
+<span class="fc" id="L570">                out.append(&quot;- &quot;).append(BLUE).append(&quot; **&quot;).append(ignored.lines()).append(&quot;×** `&quot;)</span>
+<span class="fc" id="L571">                        .append(ignored.rule().match().replace('`', '\'')).append('`');</span>
+<span class="fc bfc" id="L572" title="All 2 branches covered.">                if (ignored.lines() == 0) {</span>
+<span class="fc" id="L573">                    out.append(&quot; — not seen this session; the rule may no longer be needed&quot;);</span>
+<span class="pc bpc" id="L574" title="1 of 2 branches missed.">                } else if (!ignored.rule().reason().isBlank()) {</span>
+<span class="fc" id="L575">                    out.append(&quot; — &quot;).append(ignored.rule().reason());</span>
+                }
+<span class="fc" id="L577">                out.append('\n');</span>
+<span class="fc" id="L578">            }</span>
+<span class="fc" id="L579">            out.append('\n');</span>
+        }
+<span class="fc bfc" id="L581" title="All 2 branches covered.">        if (!console.outstanding().isEmpty()) {</span>
+<span class="fc" id="L582">            out.append(&quot;Outstanding in `&quot;).append(ReportSession.LEDGER_RELATIVE_PATH)</span>
+<span class="fc" id="L583">                    .append(&quot;` — counted, each to be removed by its issue:\n\n&quot;);</span>
+<span class="fc bfc" id="L584" title="All 2 branches covered.">            for (Outstanding outstanding : console.outstanding()) {</span>
+<span class="fc bfc" id="L585" title="All 2 branches covered.">                out.append(&quot;- &quot;).append(outstanding.lines() == 0 ? BLUE : YELLOW).append(&quot; **&quot;).append(outstanding.lines())</span>
+<span class="fc" id="L586">                        .append(&quot;×** `&quot;).append(outstanding.entry().match().replace('`', '\'')).append(&quot;` — &quot;)</span>
+<span class="fc" id="L587">                        .append(outstanding.entry().issue());</span>
+<span class="fc bfc" id="L588" title="All 2 branches covered.">                if (outstanding.lines() == 0) {</span>
+<span class="fc" id="L589">                    out.append(&quot; — not seen this session; take it off the list&quot;);</span>
+<span class="pc bpc" id="L590" title="1 of 2 branches missed.">                } else if (!outstanding.entry().reason().isBlank()) {</span>
+<span class="fc" id="L591">                    out.append(&quot; — &quot;).append(outstanding.entry().reason());</span>
+                }
+<span class="fc" id="L593">                out.append('\n');</span>
+<span class="fc" id="L594">            }</span>
+<span class="fc" id="L595">            out.append('\n');</span>
+        }
+<span class="fc bfc" id="L597" title="All 2 branches covered.">        if (!console.newKinds().isEmpty()) {</span>
+<span class="fc" id="L598">            out.append(&quot;A warning of a kind on neither list is new, and gates in `mode: gate`. To list one,\n&quot;)</span>
+<span class="fc" id="L599">                    .append(&quot;add text it contains to `&quot;).append(ReportSession.LEDGER_RELATIVE_PATH).append(&quot;`:\n\n&quot;);</span>
+<span class="fc" id="L600">            out.append(&quot;```yaml\nconsole:\n  ignore:          # only what cannot reasonably be removed\n&quot;);</span>
+<span class="fc" id="L601">            out.append(&quot;    - match: \&quot;text from the warning\&quot;\n      reason: why it cannot be removed\n&quot;);</span>
+<span class="fc" id="L602">            out.append(&quot;  outstanding:     # what is to be removed\n&quot;);</span>
+<span class="fc" id="L603">            out.append(&quot;    - match: \&quot;text from the warning\&quot;\n      issue: IKE-Network/ike-issues#N\n```\n\n&quot;);</span>
+        }
+<span class="fc" id="L605">    }</span>
+
+    private static void renderConsoleItems(StringBuilder out, Console console) {
+<span class="fc" id="L608">        int lines = console.items().stream().mapToInt(ConsoleMessages.Item::count).sum();</span>
+<span class="fc" id="L609">        out.append(lines).append(&quot; warning and error line(s) folded into &quot;)</span>
+<span class="fc" id="L610">                .append(console.items().size())</span>
+<span class="fc" id="L611">                .append(&quot; distinct message(s)&quot;);</span>
+<span class="fc bfc" id="L612" title="All 2 branches covered.">        if (!console.newKinds().isEmpty()) {</span>
+<span class="fc" id="L613">            out.append(&quot;, &quot;).append(console.newKinds().size()).append(&quot; of them warnings of a new kind&quot;);</span>
+        }
+<span class="fc" id="L615">        out.append(&quot;. A warning on neither console list is a new kind, and gates in `mode: gate`.\n\n&quot;);</span>
+<span class="fc" id="L616">        List&lt;ConsoleMessages.Item&gt; standalone = new java.util.ArrayList&lt;&gt;();</span>
+<span class="fc" id="L617">        Map&lt;String, List&lt;ConsoleMessages.Item&gt;&gt; kinds = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L618" title="All 2 branches covered.">        for (ConsoleMessages.Item item : console.items()) {</span>
+<span class="fc bfc" id="L619" title="All 2 branches covered.">            if (item.kind().isEmpty()) {</span>
+<span class="fc" id="L620">                standalone.add(item);</span>
+            } else {
+<span class="fc" id="L622">                kinds.computeIfAbsent(item.kind(), key -&gt; new java.util.ArrayList&lt;&gt;()).add(item);</span>
+            }
+<span class="fc" id="L624">        }</span>
+<span class="fc" id="L625">        int shown = Math.min(standalone.size(), MAX_CONSOLE_ITEMS);</span>
+<span class="fc bfc" id="L626" title="All 2 branches covered.">        for (ConsoleMessages.Item item : standalone.subList(0, shown)) {</span>
+<span class="fc bfc" id="L627" title="All 2 branches covered.">            boolean error = item.level() == ConsoleMessages.Level.ERROR;</span>
+<span class="fc bfc" id="L628" title="All 2 branches covered.">            out.append(&quot;- &quot;).append(error ? RED : YELLOW)</span>
+<span class="fc" id="L629">                    .append(&quot; **&quot;).append(item.count()).append(&quot;×** &quot;);</span>
+<span class="fc bfc" id="L630" title="All 2 branches covered.">            if (error) {</span>
+<span class="fc" id="L631">                out.append(&quot;ERROR &quot;);</span>
+            }
+<span class="fc" id="L633">            out.append('`').append(item.message().replace('`', '\'')).append('`');</span>
+<span class="fc" id="L634">            String origin = describeOrigin(item);</span>
+<span class="pc bpc" id="L635" title="1 of 2 branches missed.">            if (!origin.isEmpty()) {</span>
+<span class="fc" id="L636">                out.append(&quot; — &quot;).append(origin);</span>
+            }
+<span class="fc" id="L638">            out.append('\n');</span>
+<span class="fc" id="L639">        }</span>
+<span class="pc bpc" id="L640" title="1 of 2 branches missed.">        if (standalone.size() &gt; shown) {</span>
+<span class="nc" id="L641">            renderConsoleRemainder(out, standalone.subList(shown, standalone.size()));</span>
+        }
+<span class="pc bpc" id="L643" title="1 of 2 branches missed.">        if (console.overflow() &gt; 0) {</span>
+<span class="nc" id="L644">            out.append(&quot;- … and &quot;).append(console.overflow())</span>
+<span class="nc" id="L645">                    .append(&quot; further line(s) not kept — too many distinct messages\n&quot;);</span>
+        }
+<span class="pc bpc" id="L647" title="1 of 4 branches missed.">        if (!standalone.isEmpty() || console.overflow() &gt; 0) {</span>
+<span class="fc" id="L648">            out.append('\n');</span>
+        }
+<span class="fc" id="L650">        renderConsoleKinds(out, kinds);</span>
+<span class="fc" id="L651">    }</span>
+
+    /**
+     * Renders the messages that were folded by kind — compiler warnings
+     * by lint category, dependency-analysis lines by the analyzer's
+     * heading — as one entry per kind with every distinct message beneath
+     * it, heaviest first, so the receipt alone says what was warned about.
+     */
+    private static void renderConsoleKinds(StringBuilder out, Map&lt;String, List&lt;ConsoleMessages.Item&gt;&gt; kinds) {
+<span class="fc bfc" id="L660" title="All 2 branches covered.">        if (kinds.isEmpty()) {</span>
+<span class="fc" id="L661">            return;</span>
+        }
+<span class="fc" id="L663">        List&lt;Map.Entry&lt;String, List&lt;ConsoleMessages.Item&gt;&gt;&gt; ordered = new java.util.ArrayList&lt;&gt;(kinds.entrySet());</span>
+<span class="fc" id="L664">        ordered.sort(java.util.Comparator.comparingInt(</span>
+<span class="pc" id="L665">                (Map.Entry&lt;String, List&lt;ConsoleMessages.Item&gt;&gt; entry) -&gt; lineCount(entry.getValue())).reversed());</span>
+<span class="fc" id="L666">        out.append(&quot;Folded by kind — every message is in `&quot;)</span>
+<span class="fc" id="L667">                .append(ReportSession.CONSOLE_RELATIVE_PATH).append(&quot;`:\n\n&quot;);</span>
+<span class="fc bfc" id="L668" title="All 2 branches covered.">        for (Map.Entry&lt;String, List&lt;ConsoleMessages.Item&gt;&gt; entry : ordered) {</span>
+<span class="fc" id="L669">            List&lt;ConsoleMessages.Item&gt; items = entry.getValue();</span>
+<span class="fc" id="L670">            Map&lt;String, Integer&gt; modules = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L671" title="All 2 branches covered.">            for (ConsoleMessages.Item item : items) {</span>
+<span class="fc" id="L672">                item.modules().forEach((module, count) -&gt; modules.merge(module, count, Integer::sum));</span>
+<span class="fc" id="L673">            }</span>
+<span class="fc" id="L674">            out.append(&quot;- &quot;).append(YELLOW).append(&quot; **&quot;).append(lineCount(items)).append(&quot;×** &quot;)</span>
+<span class="fc" id="L675">                    .append(entry.getKey()).append(&quot; — &quot;).append(items.size()).append(&quot; distinct&quot;);</span>
+<span class="pc bpc" id="L676" title="1 of 2 branches missed.">            if (!modules.isEmpty()) {</span>
+<span class="fc" id="L677">                out.append(&quot; · &quot;).append(describeModuleCounts(modules));</span>
+            }
+<span class="fc" id="L679">            out.append('\n');</span>
+<span class="fc bfc" id="L680" title="All 2 branches covered.">            for (ConsoleMessages.Item item : items) {</span>
+<span class="fc" id="L681">                out.append(&quot;  - **&quot;).append(item.count()).append(&quot;×** `&quot;)</span>
+<span class="fc" id="L682">                        .append(item.message().replace('`', '\'')).append('`');</span>
+<span class="pc bpc" id="L683" title="1 of 2 branches missed.">                if (item.files() &gt; 1) {</span>
+<span class="fc" id="L684">                    out.append(&quot; — &quot;).append(item.files()).append(&quot; files&quot;);</span>
+<span class="nc bnc" id="L685" title="All 4 branches missed.">                } else if (item.files() == 0 &amp;&amp; !item.modules().isEmpty()) {</span>
+<span class="nc" id="L686">                    out.append(&quot; — &quot;).append(String.join(&quot;, &quot;, item.modules().keySet()));</span>
+                }
+<span class="fc" id="L688">                out.append('\n');</span>
+<span class="fc" id="L689">            }</span>
+<span class="fc" id="L690">        }</span>
+<span class="fc" id="L691">        out.append('\n');</span>
+<span class="fc" id="L692">    }</span>
+
+    private static int lineCount(List&lt;ConsoleMessages.Item&gt; items) {
+<span class="fc" id="L695">        return items.stream().mapToInt(ConsoleMessages.Item::count).sum();</span>
+    }
+
+    /** Names the modules behind a kind, heaviest first, with their line counts. */
+    private static String describeModuleCounts(Map&lt;String, Integer&gt; modules) {
+<span class="fc" id="L700">        List&lt;Map.Entry&lt;String, Integer&gt;&gt; ordered = new java.util.ArrayList&lt;&gt;(modules.entrySet());</span>
+<span class="fc" id="L701">        ordered.sort(Map.Entry.&lt;String, Integer&gt;comparingByValue().reversed());</span>
+<span class="fc" id="L702">        StringBuilder text = new StringBuilder();</span>
+<span class="fc" id="L703">        int named = Math.min(ordered.size(), MAX_CONSOLE_MODULES);</span>
+<span class="fc bfc" id="L704" title="All 2 branches covered.">        for (int index = 0; index &lt; named; index++) {</span>
+<span class="pc bpc" id="L705" title="1 of 2 branches missed.">            text.append(index == 0 ? &quot;&quot; : &quot;, &quot;)</span>
+<span class="fc" id="L706">                    .append(ordered.get(index).getKey()).append(' ').append(ordered.get(index).getValue());</span>
+        }
+<span class="pc bpc" id="L708" title="1 of 2 branches missed.">        if (ordered.size() &gt; named) {</span>
+<span class="nc" id="L709">            text.append(&quot;, … +&quot;).append(ordered.size() - named).append(&quot; module(s)&quot;);</span>
+        }
+<span class="fc" id="L711">        return text.toString();</span>
+    }
+
+    private static String describeOrigin(ConsoleMessages.Item item) {
+<span class="fc" id="L715">        StringBuilder origin = new StringBuilder();</span>
+<span class="fc bfc" id="L716" title="All 2 branches covered.">        if (!item.goals().isEmpty()) {</span>
+<span class="fc" id="L717">            origin.append(String.join(&quot;, &quot;, item.goals()));</span>
+        }
+<span class="fc" id="L719">        List&lt;String&gt; modules = List.copyOf(item.modules().keySet());</span>
+<span class="pc bpc" id="L720" title="1 of 2 branches missed.">        if (!modules.isEmpty()) {</span>
+<span class="fc bfc" id="L721" title="All 2 branches covered.">            if (origin.length() &gt; 0) {</span>
+<span class="fc" id="L722">                origin.append(&quot; · &quot;);</span>
+            }
+<span class="fc" id="L724">            int named = Math.min(modules.size(), MAX_CONSOLE_MODULES);</span>
+<span class="fc bfc" id="L725" title="All 2 branches covered.">            if (modules.size() &gt; 1) {</span>
+<span class="fc" id="L726">                origin.append(modules.size()).append(&quot; modules: &quot;);</span>
+            }
+<span class="fc" id="L728">            origin.append(String.join(&quot;, &quot;, modules.subList(0, named)));</span>
+<span class="fc bfc" id="L729" title="All 2 branches covered.">            if (modules.size() &gt; named) {</span>
+<span class="fc" id="L730">                origin.append(&quot;, … +&quot;).append(modules.size() - named);</span>
+            }
+        }
+<span class="fc" id="L733">        return origin.toString();</span>
+    }
+
+    /**
+     * Renders every counted console message, with no listing limit —
+     * the companion file a reader opens when the receipt's top entries
+     * are not enough, or when choosing what to ignore.
+     *
+     * @param console the console's consolidated warnings and errors
+     * @return the full listing as Markdown
+     */
+    public static String renderConsoleListing(Console console) {
+<span class="nc" id="L745">        StringBuilder out = new StringBuilder(4096);</span>
+<span class="nc" id="L746">        out.append(&quot;# ike:build-report — console, in full\n\n&quot;);</span>
+<span class="nc" id="L747">        out.append(&quot;Every distinct warning and error the build printed that is not ignored by `&quot;)</span>
+<span class="nc" id="L748">                .append(ReportSession.LEDGER_RELATIVE_PATH).append(&quot;`.\n\n&quot;);</span>
+<span class="nc bnc" id="L749" title="All 2 branches missed.">        for (ConsoleMessages.Item item : console.items()) {</span>
+<span class="nc" id="L750">            out.append(&quot;- **&quot;).append(item.count()).append(&quot;×** &quot;)</span>
+<span class="nc bnc" id="L751" title="All 2 branches missed.">                    .append(item.level() == ConsoleMessages.Level.ERROR ? &quot;ERROR &quot; : &quot;&quot;)</span>
+<span class="nc bnc" id="L752" title="All 2 branches missed.">                    .append(item.kind().isEmpty() ? &quot;&quot; : &quot;[&quot; + item.kind() + &quot;] &quot;)</span>
+<span class="nc" id="L753">                    .append('`').append(item.message().replace('`', '\'')).append('`');</span>
+<span class="nc bnc" id="L754" title="All 2 branches missed.">            if (item.files() &gt; 0) {</span>
+<span class="nc" id="L755">                out.append(&quot; — &quot;).append(item.files()).append(&quot; file(s)&quot;);</span>
+            }
+<span class="nc" id="L757">            String origin = describeOrigin(item);</span>
+<span class="nc bnc" id="L758" title="All 2 branches missed.">            if (!origin.isEmpty()) {</span>
+<span class="nc" id="L759">                out.append(&quot; — &quot;).append(origin);</span>
+            }
+<span class="nc" id="L761">            out.append('\n');</span>
+<span class="nc" id="L762">        }</span>
+<span class="nc" id="L763">        return out.toString();</span>
+    }
+
+    /**
+     * Summarizes the messages past the listing limit by the goal that
+     * printed them, which is usually what tells a reader whether the
+     * tail is worth opening the log for.
+     */
+    private static void renderConsoleRemainder(StringBuilder out, List&lt;ConsoleMessages.Item&gt; rest) {
+<span class="nc" id="L772">        Map&lt;String, Integer&gt; byGoal = new LinkedHashMap&lt;&gt;();</span>
+<span class="nc" id="L773">        int lines = 0;</span>
+<span class="nc bnc" id="L774" title="All 2 branches missed.">        for (ConsoleMessages.Item item : rest) {</span>
+<span class="nc" id="L775">            lines += item.count();</span>
+<span class="nc bnc" id="L776" title="All 2 branches missed.">            String goal = item.goals().isEmpty() ? &quot;outside any goal&quot; : item.goals().get(0);</span>
+<span class="nc" id="L777">            byGoal.merge(goal, item.count(), Integer::sum);</span>
+<span class="nc" id="L778">        }</span>
+<span class="nc" id="L779">        out.append(&quot;- … and &quot;).append(rest.size()).append(&quot; further distinct message(s), &quot;)</span>
+<span class="nc" id="L780">                .append(lines).append(&quot; line(s):&quot;);</span>
+<span class="nc" id="L781">        String separator = &quot; &quot;;</span>
+<span class="nc bnc" id="L782" title="All 2 branches missed.">        for (Map.Entry&lt;String, Integer&gt; entry : byGoal.entrySet()) {</span>
+<span class="nc" id="L783">            out.append(separator).append(entry.getKey()).append(' ').append(entry.getValue());</span>
+<span class="nc" id="L784">            separator = &quot;, &quot;;</span>
+<span class="nc" id="L785">        }</span>
+<span class="nc" id="L786">        out.append(&quot; — full list in `&quot;).append(ReportSession.CONSOLE_RELATIVE_PATH).append(&quot;`\n&quot;);</span>
+<span class="nc" id="L787">    }</span>
+
+    /** How many lines of sizes and measurements MEASURES lists before counting the rest. */
+    private static final int MAX_MEASUREMENT_LINES = 40;
+
+    /** How many of the slowest test classes MEASURES names. */
+    private static final int MAX_SLOW_SUITES = 5;
+
+    /** The prefix of a measure key the receipt renders as a byte count. */
+    private static final String SIZE_PREFIX = &quot;size.&quot;;
+
+    /**
+     * Renders what the session was like in numbers, then how each
+     * ledger bound fared (ike-issues#1207).
+     *
+     * &lt;p&gt;The derived measures come first, one line each with the figure
+     * in a fixed column; the sizes the ledger named and the measurements
+     * the tests left follow, key by key. A bound's line carries the
+     * colour of its verdict, and a violated bound points at ATTENTION,
+     * where its finding is.&lt;/p&gt;
+     */
+    private static void renderMeasures(StringBuilder out, MeasureReport report) {
+<span class="fc bfc" id="L809" title="All 4 branches covered.">        if (report == null || !report.hasContent()) {</span>
+<span class="fc" id="L810">            return;</span>
+        }
+<span class="fc" id="L812">        Measures measures = report.measures();</span>
+<span class="fc" id="L813">        boolean violated = report.statuses().stream().anyMatch(MeasureStatus::violated);</span>
+<span class="pc bpc" id="L814" title="1 of 2 branches missed.">        out.append(&quot;## &quot;).append(violated ? YELLOW : BLUE).append(&quot; MEASURES\n\n&quot;);</span>
+<span class="fc" id="L815">        List&lt;String&gt; rows = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L816">        warningsRow(measures, rows);</span>
+<span class="fc" id="L817">        testsRow(measures, rows);</span>
+<span class="fc" id="L818">        coverageRow(measures, rows);</span>
+<span class="fc" id="L819">        buildRow(measures, rows);</span>
+<span class="fc" id="L820">        int extra = 0;</span>
+<span class="fc" id="L821">        int listed = 0;</span>
+<span class="fc bfc" id="L822" title="All 2 branches covered.">        for (Map.Entry&lt;String, Double&gt; entry : measures.values().entrySet()) {</span>
+<span class="fc bfc" id="L823" title="All 2 branches covered.">            if (MeasureKey.of(entry.getKey()) != null) {</span>
+<span class="fc" id="L824">                continue;</span>
+            }
+<span class="pc bpc" id="L826" title="1 of 2 branches missed.">            if (listed &gt;= MAX_MEASUREMENT_LINES) {</span>
+<span class="nc" id="L827">                extra++;</span>
+<span class="nc" id="L828">                continue;</span>
+            }
+<span class="fc" id="L830">            listed++;</span>
+<span class="fc bfc" id="L831" title="All 2 branches covered.">            String value = entry.getKey().startsWith(SIZE_PREFIX)</span>
+<span class="fc" id="L832">                    ? Numbers.bytes(entry.getValue())</span>
+<span class="fc" id="L833">                    : Numbers.plain(entry.getValue());</span>
+<span class="fc" id="L834">            rows.add(row(value, entry.getKey()));</span>
+<span class="fc" id="L835">        }</span>
+<span class="pc bpc" id="L836" title="1 of 2 branches missed.">        if (!rows.isEmpty()) {</span>
+<span class="fc" id="L837">            out.append(&quot;```\n&quot;);</span>
+<span class="fc bfc" id="L838" title="All 2 branches covered.">            for (String line : rows) {</span>
+<span class="fc" id="L839">                out.append(line).append('\n');</span>
+<span class="fc" id="L840">            }</span>
+<span class="pc bpc" id="L841" title="1 of 2 branches missed.">            if (extra &gt; 0) {</span>
+<span class="nc" id="L842">                out.append(row(&quot;…&quot;, extra + &quot; more in &quot; + ReportSession.OBSERVATIONS_RELATIVE_PATH)).append('\n');</span>
+            }
+<span class="fc" id="L844">            out.append(&quot;```\n\n&quot;);</span>
+        }
+<span class="pc bpc" id="L846" title="1 of 2 branches missed.">        if (!measures.slowest().isEmpty()) {</span>
+<span class="fc" id="L847">            out.append(&quot;Slowest test classes:\n\n```\n&quot;);</span>
+<span class="fc" id="L848">            int shown = Math.min(measures.slowest().size(), MAX_SLOW_SUITES);</span>
+<span class="fc bfc" id="L849" title="All 2 branches covered.">            for (Measures.SlowSuite suite : measures.slowest().subList(0, shown)) {</span>
+<span class="fc" id="L850">                out.append(row(TestReports.formatSeconds(suite.seconds()), suite.module() + &quot; · &quot; + suite.suite()))</span>
+<span class="fc" id="L851">                        .append('\n');</span>
+<span class="fc" id="L852">            }</span>
+<span class="fc" id="L853">            out.append(&quot;```\n\n&quot;);</span>
+        }
+<span class="pc bpc" id="L855" title="1 of 2 branches missed.">        if (!report.statuses().isEmpty()) {</span>
+<span class="fc" id="L856">            out.append(&quot;Ledger bounds:\n\n&quot;);</span>
+<span class="fc bfc" id="L857" title="All 2 branches covered.">            for (MeasureStatus status : report.statuses()) {</span>
+<span class="fc" id="L858">                renderBound(out, status);</span>
+<span class="fc" id="L859">            }</span>
+<span class="fc" id="L860">            out.append('\n');</span>
+        }
+<span class="pc bpc" id="L862" title="1 of 2 branches missed.">        if (report.published() &gt; 0) {</span>
+<span class="fc" id="L863">            out.append(&quot;Published to TeamCity as &quot;).append(report.published()).append(&quot; build statistic(s).\n\n&quot;);</span>
+        }
+<span class="pc bpc" id="L865" title="1 of 2 branches missed.">        if (!measures.notes().isEmpty()) {</span>
+<span class="fc" id="L866">            out.append(&quot;Not measured:\n\n&quot;);</span>
+<span class="fc bfc" id="L867" title="All 2 branches covered.">            for (String note : measures.notes()) {</span>
+<span class="fc" id="L868">                out.append(&quot;- &quot;).append(note).append('\n');</span>
+<span class="fc" id="L869">            }</span>
+<span class="fc" id="L870">            out.append('\n');</span>
+        }
+<span class="fc" id="L872">    }</span>
+
+    private static void renderBound(StringBuilder out, MeasureStatus status) {
+<span class="fc" id="L875">        MeasureEntry entry = status.entry();</span>
+<span class="fc" id="L876">        out.append(&quot;- &quot;);</span>
+<span class="fc bfc" id="L877" title="All 2 branches covered.">        if (!status.measured()) {</span>
+<span class="fc" id="L878">            out.append(NEUTRAL).append(&quot; `&quot;).append(entry.key()).append(&quot;` not measured this session (&quot;)</span>
+<span class="fc" id="L879">                    .append(entry.describe()).append(')');</span>
+<span class="fc bfc" id="L880" title="All 2 branches covered.">        } else if (status.violated()) {</span>
+<span class="fc" id="L881">            out.append(RED).append(&quot; `&quot;).append(entry.key()).append(&quot;` &quot;).append(Numbers.plain(status.observed()))</span>
+<span class="fc" id="L882">                    .append(&quot; — outside &quot;).append(entry.describe()).append(&quot;, see ATTENTION&quot;);</span>
+<span class="pc bpc" id="L883" title="1 of 2 branches missed.">        } else if (status.canTighten()) {</span>
+<span class="fc" id="L884">            out.append(BLUE).append(&quot; `&quot;).append(entry.key()).append(&quot;` &quot;).append(Numbers.plain(status.observed()))</span>
+<span class="fc" id="L885">                    .append(&quot; within &quot;).append(entry.describe()).append(&quot; — can tighten to &quot;)</span>
+<span class="fc" id="L886">                    .append(Numbers.plain(status.tightened()));</span>
+        } else {
+<span class="nc" id="L888">            out.append(GREEN).append(&quot; `&quot;).append(entry.key()).append(&quot;` &quot;).append(Numbers.plain(status.observed()))</span>
+<span class="nc" id="L889">                    .append(&quot; within &quot;).append(entry.describe());</span>
+        }
+<span class="pc bpc" id="L891" title="1 of 2 branches missed.">        if (!entry.reason().isBlank()) {</span>
+<span class="nc" id="L892">            out.append(&quot; — &quot;).append(entry.reason());</span>
+        }
+<span class="fc" id="L894">        out.append('\n');</span>
+<span class="fc" id="L895">    }</span>
+
+    private static String row(String value, String text) {
+<span class="fc" id="L898">        return String.format(java.util.Locale.ROOT, &quot;%9s  %s&quot;, value, text);</span>
+    }
+
+    private static void warningsRow(Measures measures, List&lt;String&gt; rows) {
+<span class="fc" id="L902">        Double total = measures.value(MeasureKey.WARNINGS_TOTAL);</span>
+<span class="pc bpc" id="L903" title="1 of 2 branches missed.">        if (total == null) {</span>
+<span class="nc" id="L904">            return;</span>
+        }
+<span class="fc" id="L906">        StringBuilder text = new StringBuilder(&quot;warnings&quot;);</span>
+<span class="fc" id="L907">        String separator = &quot; — &quot;;</span>
+<span class="fc bfc" id="L908" title="All 2 branches covered.">        for (MeasureKey kind : MeasureCollector.warningKinds()) {</span>
+<span class="fc" id="L909">            Double count = measures.value(kind);</span>
+<span class="pc bpc" id="L910" title="1 of 4 branches missed.">            if (count == null || count == 0) {</span>
+<span class="nc" id="L911">                continue;</span>
+            }
+<span class="fc" id="L913">            text.append(separator).append(Numbers.plain(count)).append(' ').append(kindLabel(kind));</span>
+<span class="fc" id="L914">            separator = &quot; · &quot;;</span>
+<span class="fc" id="L915">        }</span>
+<span class="fc" id="L916">        Double errors = measures.value(MeasureKey.ERRORS_CONSOLE);</span>
+<span class="pc bpc" id="L917" title="3 of 4 branches missed.">        if (errors != null &amp;&amp; errors &gt; 0) {</span>
+<span class="nc" id="L918">            text.append(&quot; · &quot;).append(Numbers.plain(errors)).append(&quot; error line(s)&quot;);</span>
+        }
+<span class="fc" id="L920">        rows.add(row(Numbers.plain(total), text.toString()));</span>
+<span class="fc" id="L921">    }</span>
+
+    private static String kindLabel(MeasureKey kind) {
+<span class="pc bpc" id="L924" title="6 of 8 branches missed.">        return switch (kind) {</span>
+<span class="fc" id="L925">            case WARNINGS_COMPILER_DEPRECATION -&gt; &quot;deprecation&quot;;</span>
+<span class="nc" id="L926">            case WARNINGS_COMPILER_REMOVAL -&gt; &quot;removal&quot;;</span>
+<span class="nc" id="L927">            case WARNINGS_COMPILER_OTHER -&gt; &quot;other lint&quot;;</span>
+<span class="nc" id="L928">            case WARNINGS_JAVADOC -&gt; &quot;javadoc&quot;;</span>
+<span class="nc" id="L929">            case WARNINGS_DEPENDENCY -&gt; &quot;dependency analysis&quot;;</span>
+<span class="fc" id="L930">            case WARNINGS_STDERR -&gt; &quot;stderr&quot;;</span>
+<span class="nc" id="L931">            case WARNINGS_TESTS -&gt; &quot;skipped-test classes&quot;;</span>
+<span class="nc" id="L932">            default -&gt; &quot;other&quot;;</span>
+        };
+    }
+
+    private static void testsRow(Measures measures, List&lt;String&gt; rows) {
+<span class="fc" id="L937">        Double run = measures.value(MeasureKey.TESTS_RUN);</span>
+<span class="pc bpc" id="L938" title="1 of 2 branches missed.">        if (run == null) {</span>
+<span class="fc" id="L939">            return;</span>
+        }
+<span class="nc" id="L941">        Double failed = measures.value(MeasureKey.TESTS_FAILED);</span>
+<span class="nc" id="L942">        Double skipped = measures.value(MeasureKey.TESTS_SKIPPED);</span>
+<span class="nc" id="L943">        Double seconds = measures.value(MeasureKey.TESTS_SECONDS);</span>
+<span class="nc" id="L944">        StringBuilder text = new StringBuilder(&quot;tests run&quot;);</span>
+<span class="nc bnc" id="L945" title="All 2 branches missed.">        if (failed != null) {</span>
+<span class="nc" id="L946">            text.append(&quot; · &quot;).append(Numbers.plain(failed)).append(&quot; failed&quot;);</span>
+        }
+<span class="nc bnc" id="L948" title="All 2 branches missed.">        if (skipped != null) {</span>
+<span class="nc" id="L949">            text.append(&quot; · &quot;).append(Numbers.plain(skipped)).append(&quot; skipped&quot;);</span>
+        }
+<span class="nc bnc" id="L951" title="All 2 branches missed.">        if (seconds != null) {</span>
+<span class="nc" id="L952">            text.append(&quot; · &quot;).append(TestReports.formatSeconds(seconds)).append(&quot; in tests&quot;);</span>
+        }
+<span class="nc" id="L954">        rows.add(row(Numbers.plain(run), text.toString()));</span>
+<span class="nc" id="L955">    }</span>
+
+    private static void coverageRow(Measures measures, List&lt;String&gt; rows) {
+<span class="fc" id="L958">        Double percent = measures.value(MeasureKey.COVERAGE_LINE_PERCENT);</span>
+<span class="pc bpc" id="L959" title="1 of 2 branches missed.">        if (percent == null) {</span>
+<span class="nc" id="L960">            return;</span>
+        }
+<span class="fc" id="L962">        StringBuilder text = new StringBuilder(&quot;lines covered&quot;);</span>
+<span class="fc" id="L963">        Double covered = measures.value(MeasureKey.COVERAGE_LINE_COVERED);</span>
+<span class="fc" id="L964">        Double total = measures.value(MeasureKey.COVERAGE_LINE_TOTAL);</span>
+<span class="pc bpc" id="L965" title="2 of 4 branches missed.">        if (covered != null &amp;&amp; total != null) {</span>
+<span class="fc" id="L966">            text.append(&quot; — &quot;).append(Numbers.plain(covered)).append(&quot; of &quot;).append(Numbers.plain(total));</span>
+        }
+<span class="fc" id="L968">        Double branches = measures.value(MeasureKey.COVERAGE_BRANCH_PERCENT);</span>
+<span class="pc bpc" id="L969" title="1 of 2 branches missed.">        if (branches != null) {</span>
+<span class="nc" id="L970">            text.append(&quot; · &quot;).append(TestReports.percent(branches)).append(&quot; branches&quot;);</span>
+        }
+<span class="fc" id="L972">        Double modules = measures.value(MeasureKey.COVERAGE_MODULES);</span>
+<span class="pc bpc" id="L973" title="1 of 2 branches missed.">        if (modules != null) {</span>
+<span class="nc" id="L974">            text.append(&quot; · &quot;).append(Numbers.plain(modules)).append(&quot; module(s) with execution data&quot;);</span>
+        }
+<span class="fc" id="L976">        rows.add(row(TestReports.percent(percent), text.toString()));</span>
+<span class="fc" id="L977">    }</span>
+
+    private static void buildRow(Measures measures, List&lt;String&gt; rows) {
+<span class="fc" id="L980">        Double seconds = measures.value(MeasureKey.BUILD_SECONDS);</span>
+<span class="pc bpc" id="L981" title="1 of 2 branches missed.">        if (seconds == null) {</span>
+<span class="fc" id="L982">            return;</span>
+        }
+<span class="nc" id="L984">        StringBuilder text = new StringBuilder(&quot;build&quot;);</span>
+<span class="nc" id="L985">        Double built = measures.value(MeasureKey.BUILD_MODULES_BUILT);</span>
+<span class="nc bnc" id="L986" title="All 2 branches missed.">        if (built != null) {</span>
+<span class="nc" id="L987">            text.append(&quot; · &quot;).append(Numbers.plain(built)).append(&quot; module(s) built&quot;);</span>
+        }
+<span class="nc" id="L989">        Double failed = measures.value(MeasureKey.BUILD_MODULES_FAILED);</span>
+<span class="nc bnc" id="L990" title="All 4 branches missed.">        if (failed != null &amp;&amp; failed &gt; 0) {</span>
+<span class="nc" id="L991">            text.append(&quot;, &quot;).append(Numbers.plain(failed)).append(&quot; failed&quot;);</span>
+        }
+<span class="nc" id="L993">        Double threads = measures.value(MeasureKey.BUILD_THREADS);</span>
+<span class="nc bnc" id="L994" title="All 2 branches missed.">        if (threads != null) {</span>
+<span class="nc bnc" id="L995" title="All 2 branches missed.">            text.append(&quot; · &quot;).append(Numbers.plain(threads)).append(threads == 1 ? &quot; thread&quot; : &quot; threads&quot;);</span>
+        }
+<span class="nc" id="L997">        rows.add(row(TestReports.formatSeconds(seconds), text.toString()));</span>
+<span class="nc" id="L998">    }</span>
+
+    private static void renderFailures(StringBuilder out, List&lt;Finding&gt; failures) {
+<span class="fc bfc" id="L1001" title="All 2 branches covered.">        if (failures.isEmpty()) {</span>
+<span class="fc" id="L1002">            return;</span>
+        }
+<span class="fc" id="L1004">        out.append(&quot;## &quot;).append(RED).append(&quot; FAILURES\n\n&quot;);</span>
+<span class="fc bfc" id="L1005" title="All 2 branches covered.">        for (Finding finding : failures) {</span>
+<span class="fc" id="L1006">            out.append(&quot;- `&quot;).append(finding.key()).append(&quot;` — &quot;).append(finding.detail()).append('\n');</span>
+<span class="fc" id="L1007">        }</span>
+<span class="fc" id="L1008">        out.append('\n');</span>
+<span class="fc" id="L1009">    }</span>
+
+    private static void renderAttention(StringBuilder out, List&lt;LedgerEvaluation.AttentionItem&gt; attention) {
+<span class="fc bfc" id="L1012" title="All 2 branches covered.">        if (attention.isEmpty()) {</span>
+<span class="fc" id="L1013">            return;</span>
+        }
+<span class="fc" id="L1015">        out.append(&quot;## &quot;).append(YELLOW).append(&quot; ATTENTION\n\n&quot;);</span>
+<span class="fc bfc" id="L1016" title="All 2 branches covered.">        for (LedgerEvaluation.AttentionItem item : attention) {</span>
+<span class="fc bfc" id="L1017" title="All 2 branches covered.">            if (item.category() == FindingCategory.MEASURE) {</span>
+                // A measure is one value against one bound, not a count of
+                // occurrences: its finding's detail says it all.
+<span class="fc" id="L1020">                out.append(&quot;- `&quot;).append(item.key()).append(&quot;` — &quot;).append(item.sample()).append('\n');</span>
+<span class="fc" id="L1021">                continue;</span>
+            }
+<span class="fc" id="L1023">            out.append(&quot;- `&quot;).append(item.key()).append(&quot;` — observed &quot;).append(item.observed());</span>
+<span class="pc bpc" id="L1024" title="1 of 2 branches missed.">            if (item.expected() == null) {</span>
+<span class="fc" id="L1025">                out.append(&quot;, not accepted&quot;);</span>
+            } else {
+<span class="nc" id="L1027">                out.append(&quot;, accepted &quot;).append(item.expected());</span>
+            }
+<span class="fc" id="L1029">            out.append('\n');</span>
+<span class="fc" id="L1030">            renderEvidence(out, item);</span>
+<span class="fc" id="L1031">            renderOccurrences(out, item.findings());</span>
+<span class="fc" id="L1032">        }</span>
+<span class="fc" id="L1033">        out.append('\n');</span>
+<span class="fc" id="L1034">    }</span>
+
+    /**
+     * Renders the structured context shared by an item's findings —
+     * what the thing is, and whose it is.
+     *
+     * &lt;p&gt;Only identifying context is promoted here; the per-occurrence
+     * subject and error stay with their occurrence lines, where the
+     * count makes them meaningful.&lt;/p&gt;
+     */
+    private static void renderEvidence(StringBuilder out, LedgerEvaluation.AttentionItem item) {
+<span class="pc bpc" id="L1045" title="1 of 2 branches missed.">        if (item.findings().isEmpty()) {</span>
+<span class="nc" id="L1046">            return;</span>
+        }
+<span class="fc" id="L1048">        Map&lt;String, String&gt; context = item.findings().get(0).context();</span>
+<span class="fc" id="L1049">        String repositoryId = context.get(Finding.CONTEXT_REPOSITORY_ID);</span>
+<span class="fc" id="L1050">        String url = context.get(Finding.CONTEXT_REPOSITORY_URL);</span>
+<span class="fc bfc" id="L1051" title="All 2 branches covered.">        if (repositoryId != null) {</span>
+<span class="fc" id="L1052">            out.append(&quot;  - repository `&quot;).append(repositoryId).append('`');</span>
+<span class="pc bpc" id="L1053" title="2 of 4 branches missed.">            if (url != null &amp;&amp; !url.isBlank()) {</span>
+<span class="fc" id="L1054">                out.append(&quot; at `&quot;).append(url).append('`');</span>
+            }
+<span class="fc" id="L1056">            out.append('\n');</span>
+        }
+<span class="fc" id="L1058">        String declaredBy = context.get(Finding.CONTEXT_DECLARED_BY);</span>
+<span class="pc bpc" id="L1059" title="1 of 4 branches missed.">        if (declaredBy != null &amp;&amp; !declaredBy.isBlank()) {</span>
+<span class="fc" id="L1060">            out.append(&quot;  - &quot;).append(declaredBy).append('\n');</span>
+        }
+<span class="fc" id="L1062">    }</span>
+
+    private static void renderOccurrences(StringBuilder out, List&lt;Finding&gt; findings) {
+<span class="fc" id="L1065">        int shown = Math.min(findings.size(), MAX_OCCURRENCES);</span>
+<span class="fc bfc" id="L1066" title="All 2 branches covered.">        for (int index = 0; index &lt; shown; index++) {</span>
+<span class="fc" id="L1067">            String detail = findings.get(index).detail();</span>
+<span class="pc bpc" id="L1068" title="1 of 2 branches missed.">            if (detail.isBlank()) {</span>
+<span class="nc" id="L1069">                continue;</span>
+            }
+<span class="fc" id="L1071">            out.append(&quot;  - occurrence &quot;).append(index + 1).append('/').append(findings.size())</span>
+<span class="fc" id="L1072">                    .append(&quot; — &quot;).append(detail).append('\n');</span>
+        }
+<span class="pc bpc" id="L1074" title="1 of 2 branches missed.">        if (findings.size() &gt; shown) {</span>
+<span class="nc" id="L1075">            out.append(&quot;  - … and &quot;).append(findings.size() - shown)</span>
+<span class="nc" id="L1076">                    .append(&quot; further occurrence(s)\n&quot;);</span>
+        }
+<span class="fc" id="L1078">    }</span>
+
+    /**
+     * Renders the options a reader has for each family of finding
+     * present, so the receipt closes the loop it opens.
+     *
+     * &lt;p&gt;A finding that gates a build is only actionable if the reader
+     * knows the responses available; naming them here is what turns the
+     * receipt from a verdict into an instruction (ike-issues#989).&lt;/p&gt;
+     */
+    private static void renderRemediation(StringBuilder out, LedgerEvaluation evaluation) {
+<span class="fc" id="L1089">        Set&lt;FindingCategory&gt; categories = new LinkedHashSet&lt;&gt;();</span>
+<span class="fc bfc" id="L1090" title="All 2 branches covered.">        for (LedgerEvaluation.AttentionItem item : evaluation.attention()) {</span>
+<span class="pc bpc" id="L1091" title="1 of 2 branches missed.">            if (item.category() != null) {</span>
+<span class="fc" id="L1092">                categories.add(item.category());</span>
+            }
+<span class="fc" id="L1094">        }</span>
+<span class="fc bfc" id="L1095" title="All 2 branches covered.">        for (Finding failure : evaluation.failures()) {</span>
+<span class="fc" id="L1096">            categories.add(failure.category());</span>
+<span class="fc" id="L1097">        }</span>
+<span class="fc bfc" id="L1098" title="All 2 branches covered.">        if (categories.isEmpty()) {</span>
+<span class="fc" id="L1099">            return;</span>
+        }
+<span class="fc" id="L1101">        out.append(&quot;\n## WHAT TO DO\n\n&quot;);</span>
+<span class="fc bfc" id="L1102" title="All 2 branches covered.">        if (categories.contains(FindingCategory.REPOSITORY)) {</span>
+<span class="fc" id="L1103">            out.append(&quot;Repository findings are transfer-level failures, not missing artifacts —\n&quot;);</span>
+<span class="fc" id="L1104">            out.append(&quot;a repository the build could not talk to at all. Options, in the order\n&quot;);</span>
+<span class="fc" id="L1105">            out.append(&quot;worth considering:\n\n&quot;);</span>
+<span class="fc" id="L1106">            out.append(&quot;1. **Not yours** — when the repository was declared by a dependency's\n&quot;);</span>
+<span class="fc" id="L1107">            out.append(&quot;   POM (the `declared by the POM of …` line above), no change in this\n&quot;);</span>
+<span class="fc" id="L1108">            out.append(&quot;   workspace will remove it. Block it once, for every build, in\n&quot;);</span>
+<span class="fc" id="L1109">            out.append(&quot;   `~/.m2/settings.xml`:\n\n&quot;);</span>
+<span class="fc" id="L1110">            out.append(&quot;   ```xml\n&quot;);</span>
+<span class="fc" id="L1111">            out.append(&quot;   &lt;mirror&gt;\n&quot;);</span>
+<span class="fc" id="L1112">            out.append(&quot;     &lt;id&gt;block-EXAMPLE&lt;/id&gt;\n&quot;);</span>
+<span class="fc" id="L1113">            out.append(&quot;     &lt;mirrorOf&gt;EXAMPLE&lt;/mirrorOf&gt;\n&quot;);</span>
+<span class="fc" id="L1114">            out.append(&quot;     &lt;name&gt;unreachable; declared by a third-party POM&lt;/name&gt;\n&quot;);</span>
+<span class="fc" id="L1115">            out.append(&quot;     &lt;url&gt;http://0.0.0.0/&lt;/url&gt;\n&quot;);</span>
+<span class="fc" id="L1116">            out.append(&quot;     &lt;blocked&gt;true&lt;/blocked&gt;\n&quot;);</span>
+<span class="fc" id="L1117">            out.append(&quot;   &lt;/mirror&gt;\n&quot;);</span>
+<span class="fc" id="L1118">            out.append(&quot;   ```\n\n&quot;);</span>
+<span class="fc" id="L1119">            out.append(&quot;2. **Yours** — fix the URL, the credentials, or the network path.\n&quot;);</span>
+<span class="fc" id="L1120">            out.append(&quot;3. **Known and tolerated** — accept the key in `&quot;)</span>
+<span class="fc" id="L1121">                    .append(ReportSession.LEDGER_RELATIVE_PATH)</span>
+<span class="fc" id="L1122">                    .append(&quot;` with a\n   `count` and a `reason` that says why it is tolerable.\n\n&quot;);</span>
+        }
+<span class="pc bpc" id="L1124" title="1 of 2 branches missed.">        if (categories.contains(FindingCategory.MODEL)) {</span>
+<span class="nc" id="L1125">            out.append(&quot;Model findings are recomputed from the POMs themselves, not scraped\n&quot;);</span>
+<span class="nc" id="L1126">            out.append(&quot;from Maven's log. Either change the declaration the finding names, or\n&quot;);</span>
+<span class="nc" id="L1127">            out.append(&quot;accept the key in `&quot;).append(ReportSession.LEDGER_RELATIVE_PATH)</span>
+<span class="nc" id="L1128">                    .append(&quot;` with a reason.\n\n&quot;);</span>
+        }
+<span class="fc bfc" id="L1130" title="All 2 branches covered.">        if (categories.contains(FindingCategory.MEASURE)) {</span>
+<span class="fc" id="L1131">            out.append(&quot;Measure findings are a session value outside a bound the ledger places\n&quot;);</span>
+<span class="fc" id="L1132">            out.append(&quot;on it. Either bring the measure back — fewer warnings, fewer skips, more\n&quot;);</span>
+<span class="fc" id="L1133">            out.append(&quot;coverage — or move the bound in `&quot;).append(ReportSession.LEDGER_RELATIVE_PATH)</span>
+<span class="fc" id="L1134">                    .append(&quot;` with a reason.\nBounds only tighten mechanically, so loosening one is always a hand edit.\n\n&quot;);</span>
+        }
+<span class="pc bpc" id="L1136" title="1 of 2 branches missed.">        if (categories.contains(FindingCategory.CONSOLE)) {</span>
+<span class="nc" id="L1137">            out.append(&quot;Console findings are warnings of a kind on neither of the ledger's console\n&quot;);</span>
+<span class="nc" id="L1138">            out.append(&quot;lists. Remove the cause; or, when it cannot reasonably be removed, add text\n&quot;);</span>
+<span class="nc" id="L1139">            out.append(&quot;it contains to `console: ignore:` in `&quot;).append(ReportSession.LEDGER_RELATIVE_PATH)</span>
+<span class="nc" id="L1140">                    .append(&quot;` with the reason;\nor list it under `console: outstanding:` with the issue that will remove it.\n\n&quot;);</span>
+        }
+<span class="fc bfc" id="L1142" title="All 2 branches covered.">        if (categories.contains(FindingCategory.EXECUTION)) {</span>
+<span class="fc" id="L1143">            out.append(&quot;Execution findings are build-breaking and are never absorbed by the\n&quot;);</span>
+<span class="fc" id="L1144">            out.append(&quot;ledger — fix the failing goal.\n\n&quot;);</span>
+        }
+<span class="fc" id="L1146">        out.append(&quot;To let one invocation through without changing anything, add\n&quot;);</span>
+<span class="fc" id="L1147">        out.append(&quot;`-D&quot;).append(ReportSession.GATE_SKIP_PROPERTY).append(&quot;=true`;\n&quot;);</span>
+<span class="fc" id="L1148">        out.append(&quot;the skip is recorded in this receipt.\n\n&quot;);</span>
+<span class="fc" id="L1149">    }</span>
+
+    private static void renderAccepted(StringBuilder out, List&lt;LedgerEvaluation.AcceptedStatus&gt; accepted) {
+<span class="fc bfc" id="L1152" title="All 2 branches covered.">        if (accepted.isEmpty()) {</span>
+<span class="fc" id="L1153">            return;</span>
+        }
+<span class="fc" id="L1155">        out.append(&quot;## &quot;).append(BLUE).append(&quot; ACCEPTED\n\n&quot;);</span>
+<span class="fc bfc" id="L1156" title="All 2 branches covered.">        for (LedgerEvaluation.AcceptedStatus status : accepted) {</span>
+<span class="fc" id="L1157">            out.append(&quot;- `&quot;).append(status.entry().key()).append(&quot;` — expected &quot;)</span>
+<span class="fc" id="L1158">                    .append(status.entry().count()).append(&quot;, observed &quot;).append(status.observed());</span>
+<span class="pc bpc" id="L1159" title="1 of 2 branches missed.">            if (!status.entry().reason().isBlank()) {</span>
+<span class="fc" id="L1160">                out.append(&quot; — &quot;).append(status.entry().reason());</span>
+            }
+<span class="fc" id="L1162">            out.append('\n');</span>
+<span class="fc" id="L1163">        }</span>
+<span class="fc" id="L1164">        out.append('\n');</span>
+<span class="fc" id="L1165">    }</span>
+
+    private static void renderRatchet(StringBuilder out, List&lt;LedgerEvaluation.AcceptedStatus&gt; ratchet) {
+<span class="fc bfc" id="L1168" title="All 2 branches covered.">        if (ratchet.isEmpty()) {</span>
+<span class="fc" id="L1169">            return;</span>
+        }
+<span class="fc" id="L1171">        out.append(&quot;## &quot;).append(BLUE).append(&quot; RATCHET\n\n&quot;);</span>
+<span class="fc bfc" id="L1172" title="All 2 branches covered.">        for (LedgerEvaluation.AcceptedStatus status : ratchet) {</span>
+<span class="fc" id="L1173">            out.append(&quot;- `&quot;).append(status.entry().key()).append(&quot;` — expected &quot;)</span>
+<span class="fc" id="L1174">                    .append(status.entry().count()).append(&quot;, observed &quot;).append(status.observed())</span>
+<span class="fc" id="L1175">                    .append(&quot; — ledger can tighten\n&quot;);</span>
+<span class="fc" id="L1176">        }</span>
+<span class="fc" id="L1177">        out.append('\n');</span>
+<span class="fc" id="L1178">    }</span>
+
+    private static String marked(String marker, int count) {
+<span class="fc bfc" id="L1181" title="All 2 branches covered.">        return count &gt; 0 ? marker + &quot; &quot; : &quot;&quot;;</span>
+    }
+
+    private static void renderSummary(StringBuilder out, LedgerEvaluation evaluation, Console console) {
+<span class="fc" id="L1185">        out.append(&quot;## SUMMARY\n\n&quot;);</span>
+        // A marker only where the count is non-zero, so a clean line
+        // stays quiet and colour always means &quot;look here&quot;.
+<span class="fc" id="L1188">        int errors = console.lines(ConsoleMessages.Level.ERROR);</span>
+<span class="fc" id="L1189">        int warnings = console.lines(ConsoleMessages.Level.WARNING);</span>
+<span class="fc" id="L1190">        out.append(marked(RED, evaluation.failures().size())).append(&quot;failures: &quot;)</span>
+<span class="fc" id="L1191">                .append(evaluation.failures().size())</span>
+<span class="fc" id="L1192">                .append(&quot; · &quot;).append(marked(YELLOW, evaluation.attention().size())).append(&quot;attention: &quot;)</span>
+<span class="fc" id="L1193">                .append(evaluation.attention().size())</span>
+<span class="fc" id="L1194">                .append(&quot; · &quot;).append(marked(BLUE, evaluation.accepted().size())).append(&quot;accepted: &quot;)</span>
+<span class="fc" id="L1195">                .append(evaluation.accepted().size())</span>
+<span class="fc" id="L1196">                .append(&quot; · &quot;).append(marked(BLUE, evaluation.ratchet().size())).append(&quot;ratchet: &quot;)</span>
+<span class="fc" id="L1197">                .append(evaluation.ratchet().size())</span>
+<span class="fc" id="L1198">                .append(&quot; · console: &quot;);</span>
+<span class="fc bfc" id="L1199" title="All 2 branches covered.">        if (console.captured()) {</span>
+<span class="fc" id="L1200">            out.append(marked(RED, errors)).append(errors).append(&quot; error(s), &quot;)</span>
+<span class="fc" id="L1201">                    .append(marked(YELLOW, warnings)).append(warnings).append(&quot; warning(s)&quot;);</span>
+<span class="fc bfc" id="L1202" title="All 2 branches covered.">            if (console.ignoredLines() &gt; 0) {</span>
+<span class="fc" id="L1203">                out.append(&quot;, &quot;).append(console.ignoredLines()).append(&quot; ignored&quot;);</span>
+            }
+        } else {
+<span class="fc" id="L1206">            out.append(&quot;not captured&quot;);</span>
+        }
+<span class="fc" id="L1208">        out.append('\n');</span>
+<span class="fc" id="L1209">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

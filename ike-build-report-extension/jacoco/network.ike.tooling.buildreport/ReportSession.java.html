@@ -105,7 +105,7 @@ public final class ReportSession {
 
     private static volatile Thread heartbeat;
     private static long lastLiveNanos;
-    private static List&lt;ConsoleIgnore&gt; liveIgnores;
+    private static Ledger liveLedger;
     private static volatile Path localRepository;
     private static volatile GateVerdict verdict;
 
@@ -125,7 +125,7 @@ public final class ReportSession {
 <span class="nc" id="L125">        CONSOLE.reset();</span>
 <span class="nc" id="L126">        consoleTapped = false;</span>
 <span class="nc" id="L127">        lastLiveNanos = 0L;</span>
-<span class="nc" id="L128">        liveIgnores = null;</span>
+<span class="nc" id="L128">        liveLedger = null;</span>
 <span class="nc" id="L129">        stopHeartbeat();</span>
 <span class="nc" id="L130">        executionRoot = null;</span>
 <span class="nc" id="L131">        localRepository = null;</span>
@@ -255,13 +255,13 @@ public final class ReportSession {
         }
 <span class="nc" id="L256">        lastLiveNanos = now;</span>
         try {
-<span class="nc bnc" id="L258" title="All 2 branches missed.">            if (liveIgnores == null) {</span>
-<span class="nc" id="L259">                liveIgnores = loadIgnores(root);</span>
+<span class="nc bnc" id="L258" title="All 2 branches missed.">            if (liveLedger == null) {</span>
+<span class="nc" id="L259">                liveLedger = loadLedger(root);</span>
             }
 <span class="nc" id="L261">            String receipt = ReceiptRenderer.renderLive(</span>
 <span class="nc" id="L262">                    toolVersion(), ZonedDateTime.now(), ACTIVITY.snapshot(),</span>
 <span class="nc" id="L263">                    ReceiptRenderer.Console.of(consoleTapped, CONSOLE.snapshot(),</span>
-<span class="nc" id="L264">                            CONSOLE.overflow(), liveIgnores));</span>
+<span class="nc" id="L264">                            CONSOLE.overflow(), liveLedger.consoleIgnores(), liveLedger.consoleOutstanding()));</span>
 <span class="nc" id="L265">            Files.writeString(root.resolve(RECEIPT_FILE_NAME), receipt, StandardCharsets.UTF_8);</span>
 <span class="nc" id="L266">        } catch (Exception e) {</span>
             // A missed live update costs nothing; the final receipt follows.
@@ -311,11 +311,11 @@ public final class ReportSession {
 <span class="nc" id="L311">        }</span>
 <span class="nc" id="L312">    }</span>
 
-    private static List&lt;ConsoleIgnore&gt; loadIgnores(Path root) {
+    private static Ledger loadLedger(Path root) {
         try {
-<span class="nc" id="L316">            return Ledger.load(root.resolve(LEDGER_RELATIVE_PATH)).consoleIgnores();</span>
+<span class="nc" id="L316">            return Ledger.load(root.resolve(LEDGER_RELATIVE_PATH));</span>
 <span class="nc" id="L317">        } catch (IOException | IllegalArgumentException e) {</span>
-<span class="nc" id="L318">            return List.of();</span>
+<span class="nc" id="L318">            return Ledger.empty();</span>
         }
     }
 
@@ -366,57 +366,59 @@ public final class ReportSession {
 
         // Measures next: a violated bound is a finding like any other and
         // is evaluated with the rest (ike-issues#1207).
-<span class="nc" id="L369">        ReceiptRenderer.Console console = ReceiptRenderer.Console.of(</span>
-<span class="nc" id="L370">                consoleTapped, CONSOLE.snapshot(), CONSOLE.overflow(), ledger.consoleIgnores());</span>
+<span class="nc" id="L369">        ReceiptRenderer.Console console = ReceiptRenderer.Console.of(consoleTapped, CONSOLE.snapshot(),</span>
+<span class="nc" id="L370">                CONSOLE.overflow(), ledger.consoleIgnores(), ledger.consoleOutstanding());</span>
 <span class="nc" id="L371">        BuildActivity.Overview overview = ACTIVITY.snapshot();</span>
 <span class="nc" id="L372">        MeasureReport measureReport = measure(root, overview, console, ledger);</span>
 <span class="nc" id="L373">        snapshot.addAll(Ledger.measureFindings(measureReport.statuses()));</span>
+        // A console warning on neither of the ledger's lists is a new kind: a finding, evaluated with the rest.
+<span class="nc" id="L375">        snapshot.addAll(console.newKindFindings());</span>
 
-<span class="nc" id="L375">        LedgerEvaluation evaluation = ledger.evaluate(snapshot);</span>
-<span class="nc" id="L376">        List&lt;LedgerEvaluation.AttentionItem&gt; gating = ledger.gatingAttention(evaluation);</span>
-<span class="nc bnc" id="L377" title="All 2 branches missed.">        boolean buildAlreadyFailed = !evaluation.failures().isEmpty();</span>
+<span class="nc" id="L377">        LedgerEvaluation evaluation = ledger.evaluate(snapshot);</span>
+<span class="nc" id="L378">        List&lt;LedgerEvaluation.AttentionItem&gt; gating = ledger.gatingAttention(evaluation);</span>
+<span class="nc bnc" id="L379" title="All 2 branches missed.">        boolean buildAlreadyFailed = !evaluation.failures().isEmpty();</span>
 
-<span class="nc" id="L379">        String note = composeNote(ledgerNote, ledger.mode(), skipRequested, gating,</span>
-<span class="nc" id="L380">                evaluation.attention().size(), buildAlreadyFailed);</span>
-<span class="nc" id="L381">        Path receiptFile = null;</span>
-<span class="nc" id="L382">        Path archiveFile = null;</span>
-<span class="nc" id="L383">        ZonedDateTime now = ZonedDateTime.now();</span>
+<span class="nc" id="L381">        String note = composeNote(ledgerNote, ledger.mode(), skipRequested, gating,</span>
+<span class="nc" id="L382">                evaluation.attention().size(), buildAlreadyFailed);</span>
+<span class="nc" id="L383">        Path receiptFile = null;</span>
+<span class="nc" id="L384">        Path archiveFile = null;</span>
+<span class="nc" id="L385">        ZonedDateTime now = ZonedDateTime.now();</span>
         try {
-<span class="nc" id="L385">            String receipt = ReceiptRenderer.render(</span>
-<span class="nc" id="L386">                    toolVersion(), now, ledger.mode(), note, evaluation, overview, console, measureReport);</span>
-<span class="nc" id="L387">            writeConsoleListing(root, console);</span>
-<span class="nc bnc" id="L388" title="All 2 branches missed.">            if (Boolean.getBoolean(DEBUG_PROPERTY)) {</span>
-<span class="nc" id="L389">                receipt = receipt + renderDiagnostic();</span>
+<span class="nc" id="L387">            String receipt = ReceiptRenderer.render(</span>
+<span class="nc" id="L388">                    toolVersion(), now, ledger.mode(), note, evaluation, overview, console, measureReport);</span>
+<span class="nc" id="L389">            writeConsoleListing(root, console);</span>
+<span class="nc bnc" id="L390" title="All 2 branches missed.">            if (Boolean.getBoolean(DEBUG_PROPERTY)) {</span>
+<span class="nc" id="L391">                receipt = receipt + renderDiagnostic();</span>
             }
-<span class="nc" id="L391">            receiptFile = root.resolve(RECEIPT_FILE_NAME);</span>
-<span class="nc" id="L392">            Files.writeString(receiptFile, receipt, StandardCharsets.UTF_8);</span>
-<span class="nc bnc" id="L393" title="All 2 branches missed.">            if (evaluation.demandsAttention()) {</span>
-<span class="nc" id="L394">                archiveFile = archive(root, receipt, now);</span>
+<span class="nc" id="L393">            receiptFile = root.resolve(RECEIPT_FILE_NAME);</span>
+<span class="nc" id="L394">            Files.writeString(receiptFile, receipt, StandardCharsets.UTF_8);</span>
+<span class="nc bnc" id="L395" title="All 2 branches missed.">            if (evaluation.demandsAttention()) {</span>
+<span class="nc" id="L396">                archiveFile = archive(root, receipt, now);</span>
             }
-<span class="nc" id="L396">        } catch (Exception e) {</span>
-<span class="nc" id="L397">            LOG.warn(&quot;ike-build-report: could not write receipt: {}&quot;, e.toString());</span>
-<span class="nc" id="L398">            receiptFile = null;</span>
-<span class="nc" id="L399">        }</span>
+<span class="nc" id="L398">        } catch (Exception e) {</span>
+<span class="nc" id="L399">            LOG.warn(&quot;ike-build-report: could not write receipt: {}&quot;, e.toString());</span>
+<span class="nc" id="L400">            receiptFile = null;</span>
+<span class="nc" id="L401">        }</span>
         try {
-<span class="nc" id="L401">            ObservationsFile.write(</span>
-<span class="nc" id="L402">                    root.resolve(OBSERVATIONS_RELATIVE_PATH), evaluation, snapshot, measureReport.measures());</span>
-<span class="nc" id="L403">        } catch (Exception e) {</span>
-<span class="nc" id="L404">            LOG.warn(&quot;ike-build-report: could not write observations sidecar: {}&quot;, e.toString());</span>
-<span class="nc" id="L405">        }</span>
+<span class="nc" id="L403">            ObservationsFile.write(</span>
+<span class="nc" id="L404">                    root.resolve(OBSERVATIONS_RELATIVE_PATH), evaluation, snapshot, measureReport.measures());</span>
+<span class="nc" id="L405">        } catch (Exception e) {</span>
+<span class="nc" id="L406">            LOG.warn(&quot;ike-build-report: could not write observations sidecar: {}&quot;, e.toString());</span>
+<span class="nc" id="L407">        }</span>
 
-<span class="nc bnc" id="L407" title="All 2 branches missed.">        if (evaluation.demandsAttention()) {</span>
-<span class="nc" id="L408">            LOG.warn(&quot;ike-build-report: {} failure(s), {} attention item(s) — see {}{}&quot;,</span>
-<span class="nc" id="L409">                    evaluation.failures().size(), evaluation.attention().size(),</span>
-<span class="nc bnc" id="L410" title="All 2 branches missed.">                    receiptFile != null ? receiptFile : RECEIPT_FILE_NAME,</span>
-<span class="nc bnc" id="L411" title="All 2 branches missed.">                    archiveFile != null ? &quot; (archived copy: &quot; + archiveFile + &quot;)&quot; : &quot;&quot;);</span>
+<span class="nc bnc" id="L409" title="All 2 branches missed.">        if (evaluation.demandsAttention()) {</span>
+<span class="nc" id="L410">            LOG.warn(&quot;ike-build-report: {} failure(s), {} attention item(s) — see {}{}&quot;,</span>
+<span class="nc" id="L411">                    evaluation.failures().size(), evaluation.attention().size(),</span>
+<span class="nc bnc" id="L412" title="All 2 branches missed.">                    receiptFile != null ? receiptFile : RECEIPT_FILE_NAME,</span>
+<span class="nc bnc" id="L413" title="All 2 branches missed.">                    archiveFile != null ? &quot; (archived copy: &quot; + archiveFile + &quot;)&quot; : &quot;&quot;);</span>
         } else {
-<span class="nc" id="L413">            LOG.info(&quot;ike-build-report: clean — receipt at {}&quot;,</span>
-<span class="nc bnc" id="L414" title="All 2 branches missed.">                    receiptFile != null ? receiptFile : RECEIPT_FILE_NAME);</span>
+<span class="nc" id="L415">            LOG.info(&quot;ike-build-report: clean — receipt at {}&quot;,</span>
+<span class="nc bnc" id="L416" title="All 2 branches missed.">                    receiptFile != null ? receiptFile : RECEIPT_FILE_NAME);</span>
         }
 
-<span class="nc" id="L417">        verdict = new GateVerdict(</span>
-<span class="nc" id="L418">                ledger.mode(), gating, buildAlreadyFailed, skipRequested, receiptFile, archiveFile);</span>
-<span class="nc" id="L419">        return verdict;</span>
+<span class="nc" id="L419">        verdict = new GateVerdict(</span>
+<span class="nc" id="L420">                ledger.mode(), gating, buildAlreadyFailed, skipRequested, receiptFile, archiveFile);</span>
+<span class="nc" id="L421">        return verdict;</span>
     }
 
     /**
@@ -430,19 +432,19 @@ public final class ReportSession {
             Path root, BuildActivity.Overview overview, ReceiptRenderer.Console console, Ledger ledger) {
         try {
             List&lt;ModuleLocation&gt; modules;
-<span class="nc" id="L433">            synchronized (MODULES) {</span>
-<span class="nc" id="L434">                modules = List.copyOf(MODULES);</span>
-<span class="nc" id="L435">            }</span>
-<span class="nc" id="L436">            Measures measures = MeasureCollector.collect(root, modules, overview, console, ledger);</span>
-<span class="nc" id="L437">            MeasureReport report = MeasureReport.of(measures, ledger.evaluateMeasures(measures));</span>
-<span class="nc bnc" id="L438" title="All 2 branches missed.">            if (TeamCityStatistics.active()) {</span>
-<span class="nc" id="L439">                report = report.withPublished(</span>
-<span class="nc" id="L440">                        TeamCityStatistics.publish(measures, TeamCityStatistics.processOutput()));</span>
+<span class="nc" id="L435">            synchronized (MODULES) {</span>
+<span class="nc" id="L436">                modules = List.copyOf(MODULES);</span>
+<span class="nc" id="L437">            }</span>
+<span class="nc" id="L438">            Measures measures = MeasureCollector.collect(root, modules, overview, console, ledger);</span>
+<span class="nc" id="L439">            MeasureReport report = MeasureReport.of(measures, ledger.evaluateMeasures(measures));</span>
+<span class="nc bnc" id="L440" title="All 2 branches missed.">            if (TeamCityStatistics.active()) {</span>
+<span class="nc" id="L441">                report = report.withPublished(</span>
+<span class="nc" id="L442">                        TeamCityStatistics.publish(measures, TeamCityStatistics.processOutput()));</span>
             }
-<span class="nc" id="L442">            return report;</span>
-<span class="nc" id="L443">        } catch (RuntimeException | LinkageError e) {</span>
-<span class="nc" id="L444">            LOG.warn(&quot;ike-build-report: measures not collected: {}&quot;, e.toString());</span>
-<span class="nc" id="L445">            return MeasureReport.of(Measures.empty(), List.of());</span>
+<span class="nc" id="L444">            return report;</span>
+<span class="nc" id="L445">        } catch (RuntimeException | LinkageError e) {</span>
+<span class="nc" id="L446">            LOG.warn(&quot;ike-build-report: measures not collected: {}&quot;, e.toString());</span>
+<span class="nc" id="L447">            return MeasureReport.of(Measures.empty(), List.of());</span>
         }
     }
 
@@ -459,29 +461,29 @@ public final class ReportSession {
      */
     private static Path archive(Path root, String receipt, ZonedDateTime timestamp) {
         try {
-<span class="nc" id="L462">            Path directory = root.resolve(HISTORY_RELATIVE_PATH);</span>
-<span class="nc" id="L463">            Files.createDirectories(directory);</span>
-<span class="nc" id="L464">            Path file = directory.resolve(ARCHIVE_STAMP.format(timestamp) + &quot;-&quot; + RECEIPT_FILE_NAME);</span>
-<span class="nc" id="L465">            Files.writeString(file, receipt, StandardCharsets.UTF_8);</span>
-<span class="nc" id="L466">            prune(directory);</span>
-<span class="nc" id="L467">            return file;</span>
-<span class="nc" id="L468">        } catch (Exception e) {</span>
-<span class="nc" id="L469">            LOG.warn(&quot;ike-build-report: could not archive receipt: {}&quot;, e.toString());</span>
-<span class="nc" id="L470">            return null;</span>
+<span class="nc" id="L464">            Path directory = root.resolve(HISTORY_RELATIVE_PATH);</span>
+<span class="nc" id="L465">            Files.createDirectories(directory);</span>
+<span class="nc" id="L466">            Path file = directory.resolve(ARCHIVE_STAMP.format(timestamp) + &quot;-&quot; + RECEIPT_FILE_NAME);</span>
+<span class="nc" id="L467">            Files.writeString(file, receipt, StandardCharsets.UTF_8);</span>
+<span class="nc" id="L468">            prune(directory);</span>
+<span class="nc" id="L469">            return file;</span>
+<span class="nc" id="L470">        } catch (Exception e) {</span>
+<span class="nc" id="L471">            LOG.warn(&quot;ike-build-report: could not archive receipt: {}&quot;, e.toString());</span>
+<span class="nc" id="L472">            return null;</span>
         }
     }
 
     private static void prune(Path directory) throws IOException {
-<span class="nc" id="L475">        try (Stream&lt;Path&gt; entries = Files.list(directory)) {</span>
-<span class="nc" id="L476">            List&lt;Path&gt; archived = entries</span>
-<span class="nc" id="L477">                    .filter(path -&gt; path.getFileName().toString().endsWith(RECEIPT_FILE_NAME))</span>
-<span class="nc" id="L478">                    .sorted(Comparator.comparing(path -&gt; path.getFileName().toString()))</span>
-<span class="nc" id="L479">                    .toList();</span>
-<span class="nc bnc" id="L480" title="All 2 branches missed.">            for (int index = 0; index &lt; archived.size() - ARCHIVE_RETENTION; index++) {</span>
-<span class="nc" id="L481">                Files.deleteIfExists(archived.get(index));</span>
+<span class="nc" id="L477">        try (Stream&lt;Path&gt; entries = Files.list(directory)) {</span>
+<span class="nc" id="L478">            List&lt;Path&gt; archived = entries</span>
+<span class="nc" id="L479">                    .filter(path -&gt; path.getFileName().toString().endsWith(RECEIPT_FILE_NAME))</span>
+<span class="nc" id="L480">                    .sorted(Comparator.comparing(path -&gt; path.getFileName().toString()))</span>
+<span class="nc" id="L481">                    .toList();</span>
+<span class="nc bnc" id="L482" title="All 2 branches missed.">            for (int index = 0; index &lt; archived.size() - ARCHIVE_RETENTION; index++) {</span>
+<span class="nc" id="L483">                Files.deleteIfExists(archived.get(index));</span>
             }
         }
-<span class="nc" id="L484">    }</span>
+<span class="nc" id="L486">    }</span>
 
     private static String composeNote(
             String ledgerNote,
@@ -490,53 +492,53 @@ public final class ReportSession {
             List&lt;LedgerEvaluation.AttentionItem&gt; gating,
             int totalAttention,
             boolean buildAlreadyFailed) {
-<span class="nc" id="L493">        StringBuilder note = new StringBuilder();</span>
-<span class="nc bnc" id="L494" title="All 2 branches missed.">        if (!ledgerNote.isBlank()) {</span>
-<span class="nc" id="L495">            note.append(ledgerNote);</span>
+<span class="nc" id="L495">        StringBuilder note = new StringBuilder();</span>
+<span class="nc bnc" id="L496" title="All 2 branches missed.">        if (!ledgerNote.isBlank()) {</span>
+<span class="nc" id="L497">            note.append(ledgerNote);</span>
         }
-<span class="nc bnc" id="L497" title="All 2 branches missed.">        if (mode == LedgerMode.GATE) {</span>
-<span class="nc bnc" id="L498" title="All 2 branches missed.">            if (note.length() &gt; 0) {</span>
-<span class="nc" id="L499">                note.append('\n');</span>
+<span class="nc bnc" id="L499" title="All 2 branches missed.">        if (mode == LedgerMode.GATE) {</span>
+<span class="nc bnc" id="L500" title="All 2 branches missed.">            if (note.length() &gt; 0) {</span>
+<span class="nc" id="L501">                note.append('\n');</span>
             }
-<span class="nc bnc" id="L501" title="All 2 branches missed.">            if (skipRequested) {</span>
-<span class="nc" id="L502">                note.append(&quot;gate: SKIPPED for this invocation (-D&quot;)</span>
-<span class="nc" id="L503">                        .append(GATE_SKIP_PROPERTY).append(&quot;=true)&quot;);</span>
-<span class="nc bnc" id="L504" title="All 2 branches missed.">            } else if (buildAlreadyFailed) {</span>
-<span class="nc" id="L505">                note.append(&quot;gate: build already failed; gate does not double-fail&quot;);</span>
-<span class="nc bnc" id="L506" title="All 2 branches missed.">            } else if (!gating.isEmpty()) {</span>
-<span class="nc" id="L507">                note.append(&quot;gate: FAILING the build — &quot;).append(gating.size())</span>
-<span class="nc" id="L508">                        .append(&quot; gating attention item(s)&quot;);</span>
-<span class="nc bnc" id="L509" title="All 2 branches missed.">            } else if (totalAttention &gt; 0) {</span>
-<span class="nc" id="L510">                note.append(&quot;gate: passing — &quot;).append(totalAttention)</span>
-<span class="nc" id="L511">                        .append(&quot; attention item(s) exempted by entry mode: report&quot;);</span>
+<span class="nc bnc" id="L503" title="All 2 branches missed.">            if (skipRequested) {</span>
+<span class="nc" id="L504">                note.append(&quot;gate: SKIPPED for this invocation (-D&quot;)</span>
+<span class="nc" id="L505">                        .append(GATE_SKIP_PROPERTY).append(&quot;=true)&quot;);</span>
+<span class="nc bnc" id="L506" title="All 2 branches missed.">            } else if (buildAlreadyFailed) {</span>
+<span class="nc" id="L507">                note.append(&quot;gate: build already failed; gate does not double-fail&quot;);</span>
+<span class="nc bnc" id="L508" title="All 2 branches missed.">            } else if (!gating.isEmpty()) {</span>
+<span class="nc" id="L509">                note.append(&quot;gate: FAILING the build — &quot;).append(gating.size())</span>
+<span class="nc" id="L510">                        .append(&quot; gating attention item(s)&quot;);</span>
+<span class="nc bnc" id="L511" title="All 2 branches missed.">            } else if (totalAttention &gt; 0) {</span>
+<span class="nc" id="L512">                note.append(&quot;gate: passing — &quot;).append(totalAttention)</span>
+<span class="nc" id="L513">                        .append(&quot; attention item(s) exempted by entry mode: report&quot;);</span>
             } else {
-<span class="nc" id="L513">                note.append(&quot;gate: clean&quot;);</span>
+<span class="nc" id="L515">                note.append(&quot;gate: clean&quot;);</span>
             }
         }
-<span class="nc" id="L516">        return note.toString();</span>
+<span class="nc" id="L518">        return note.toString();</span>
     }
 
     private static String renderDiagnostic() {
-<span class="nc" id="L520">        StringBuilder out = new StringBuilder(&quot;\n## DIAGNOSTIC\n\n&quot;);</span>
-<span class="nc" id="L521">        synchronized (OBSERVED_EVENT_TYPES) {</span>
-<span class="nc bnc" id="L522" title="All 2 branches missed.">            for (String type : OBSERVED_EVENT_TYPES) {</span>
-<span class="nc" id="L523">                out.append(&quot;- &quot;).append(type).append('\n');</span>
-<span class="nc" id="L524">            }</span>
-<span class="nc" id="L525">        }</span>
-<span class="nc" id="L526">        return out.toString();</span>
+<span class="nc" id="L522">        StringBuilder out = new StringBuilder(&quot;\n## DIAGNOSTIC\n\n&quot;);</span>
+<span class="nc" id="L523">        synchronized (OBSERVED_EVENT_TYPES) {</span>
+<span class="nc bnc" id="L524" title="All 2 branches missed.">            for (String type : OBSERVED_EVENT_TYPES) {</span>
+<span class="nc" id="L525">                out.append(&quot;- &quot;).append(type).append('\n');</span>
+<span class="nc" id="L526">            }</span>
+<span class="nc" id="L527">        }</span>
+<span class="nc" id="L528">        return out.toString();</span>
     }
 
     private static String toolVersion() {
-<span class="nc" id="L530">        try (InputStream in = ReportSession.class.getResourceAsStream(&quot;build-report.properties&quot;)) {</span>
-<span class="nc bnc" id="L531" title="All 2 branches missed.">            if (in != null) {</span>
-<span class="nc" id="L532">                Properties properties = new Properties();</span>
-<span class="nc" id="L533">                properties.load(in);</span>
-<span class="nc" id="L534">                return properties.getProperty(&quot;version&quot;, &quot;unknown&quot;);</span>
+<span class="nc" id="L532">        try (InputStream in = ReportSession.class.getResourceAsStream(&quot;build-report.properties&quot;)) {</span>
+<span class="nc bnc" id="L533" title="All 2 branches missed.">            if (in != null) {</span>
+<span class="nc" id="L534">                Properties properties = new Properties();</span>
+<span class="nc" id="L535">                properties.load(in);</span>
+<span class="nc" id="L536">                return properties.getProperty(&quot;version&quot;, &quot;unknown&quot;);</span>
             }
-<span class="nc bnc" id="L536" title="All 2 branches missed.">        } catch (IOException e) {</span>
+<span class="nc bnc" id="L538" title="All 2 branches missed.">        } catch (IOException e) {</span>
             // fall through to unknown
-<span class="nc" id="L538">        }</span>
-<span class="nc" id="L539">        return &quot;unknown&quot;;</span>
+<span class="nc" id="L540">        }</span>
+<span class="nc" id="L541">        return &quot;unknown&quot;;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

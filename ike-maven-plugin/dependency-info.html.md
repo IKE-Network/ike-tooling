@@ -1,6 +1,6 @@
 ---
-date_published: 2026-11-12
-date_modified: 2026-11-12
+date_published: 2026-11-27
+date_modified: 2026-11-27
 canonical_url: https://ike.network/ike-tooling/ike-maven-plugin/dependency-info.html
 ---
 
@@ -12,6 +12,6 @@ canonical_url: https://ike.network/ike-tooling/ike-maven-plugin/dependency-info.
 <plugin>
   <groupId>network.ike.tooling</groupId>
   <artifactId>ike-maven-plugin</artifactId>
-  <version>282</version>
+  <version>283</version>
 </plugin>
 ```

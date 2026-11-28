@@ -20,19 +20,25 @@ import java.util.regex.Pattern;
  * buries the few warnings that are different. Folding them is the whole
  * point of this collector.&lt;/p&gt;
  *
- * &lt;p&gt;These messages are deliberately &lt;em&gt;not&lt;/em&gt; {@link Finding}s.
- * Findings carry stable keys derived from structured events and are
- * what the ledger gates on; console text is prose that changes with
- * plugin versions, so it is reported and never gated.&lt;/p&gt;
+ * &lt;p&gt;A message is known by its level, its kind and its text, with what
+ * changes from run to run taken out: the time and process a line was
+ * logged by, the home folder, a stack trace's frames. These messages are
+ * not {@link Finding}s with keys of their own. The ledger's console lists
+ * name them by a piece of their text: {@code ignore} for a warning that
+ * cannot reasonably be removed, {@code outstanding} for one to remove,
+ * with its issue. In {@code mode: gate} a counted warning on neither list
+ * is a new kind and fails the build ({@link ReceiptRenderer.Console#newKinds}).
+ * Console text is prose that can change with a plugin's version; such a
+ * change shows as a new kind, for a person to remove or list.&lt;/p&gt;
  */
 public final class ConsoleMessages {
 
     /** The console levels the receipt consolidates. */
-<span class="fc" id="L31">    public enum Level {</span>
+<span class="fc" id="L37">    public enum Level {</span>
         /** A line Maven printed as {@code [ERROR]}. */
-<span class="fc" id="L33">        ERROR,</span>
+<span class="fc" id="L39">        ERROR,</span>
         /** A line Maven printed as {@code [WARNING]}. */
-<span class="fc" id="L35">        WARNING</span>
+<span class="fc" id="L41">        WARNING</span>
     }
 
     /**
@@ -51,7 +57,7 @@ public final class ConsoleMessages {
      * @param files   how many source files a folded compiler message was
      *                reported against; zero otherwise
      */
-<span class="fc" id="L54">    public record Item(</span>
+<span class="fc" id="L60">    public record Item(</span>
             Level level,
             String message,
             int count,
@@ -70,8 +76,8 @@ public final class ConsoleMessages {
          * @param goals   the goals it was printed by
          */
         public Item(Level level, String message, int count, Map&lt;String, Integer&gt; modules, List&lt;String&gt; goals) {
-<span class="fc" id="L73">            this(level, message, count, modules, goals, &quot;&quot;, 0);</span>
-<span class="fc" id="L74">        }</span>
+<span class="fc" id="L79">            this(level, message, count, modules, goals, &quot;&quot;, 0);</span>
+<span class="fc" id="L80">        }</span>
     }
 
     /*
@@ -87,10 +93,10 @@ public final class ConsoleMessages {
      * under its lint category. A dependency line is filed under the
      * heading the analyzer printed above it.
      */
-<span class="fc" id="L90">    private static final Pattern COMPILER_LINE =</span>
-<span class="fc" id="L91">            Pattern.compile(&quot;^(\\S.*\\.java):\\[\\d+,\\d+] (?:\\[([\\w-]+)] )?(.+)$&quot;);</span>
-<span class="fc" id="L92">    private static final Pattern DEPENDENCY_HEADING = Pattern.compile(&quot;^(.+ dependencies) found:$&quot;);</span>
-<span class="fc" id="L93">    private static final Pattern DEPENDENCY_LINE = Pattern.compile(&quot;^[^\\s:]+(:[^\\s:]+){3,}$&quot;);</span>
+<span class="fc" id="L96">    private static final Pattern COMPILER_LINE =</span>
+<span class="fc" id="L97">            Pattern.compile(&quot;^(\\S.*\\.java):\\[\\d+,\\d+] (?:\\[([\\w-]+)] )?(.+)$&quot;);</span>
+<span class="fc" id="L98">    private static final Pattern DEPENDENCY_HEADING = Pattern.compile(&quot;^(.+ dependencies) found:$&quot;);</span>
+<span class="fc" id="L99">    private static final Pattern DEPENDENCY_LINE = Pattern.compile(&quot;^[^\\s:]+(:[^\\s:]+){3,}$&quot;);</span>
     private static final String DEPENDENCY_GOAL_PREFIX = &quot;maven-dependency-plugin:analyze&quot;;
 
     /*
@@ -104,7 +110,7 @@ public final class ConsoleMessages {
      * The per-class lines fold into one kind; the second form is the
      * module's total of the same skips, and is dropped.
      */
-<span class="fc" id="L107">    private static final Pattern TEST_RESULT_LINE = Pattern.compile(</span>
+<span class="fc" id="L113">    private static final Pattern TEST_RESULT_LINE = Pattern.compile(</span>
             &quot;^Tests run: (\\d+), Failures: 0, Errors: 0, Skipped: (\\d+)(?:, Time elapsed: .* -- in (\\S+))?$&quot;);
     private static final String TESTS_SKIPPED_KIND = &quot;tests: skipped&quot;;
 
@@ -114,38 +120,67 @@ public final class ConsoleMessages {
     /** Longest message kept; javac and javadoc can print very long lines. */
     private static final int MAX_MESSAGE_LENGTH = 300;
 
-<span class="fc" id="L117">    private static final Pattern ANSI = Pattern.compile(&quot;\u001B\\[[;\\d]*[ -/]*[@-~]&quot;);</span>
-<span class="fc" id="L118">    private static final Pattern LEVEL_LINE = Pattern.compile(&quot;^\\[(WARNING|ERROR)] ?(.*)$&quot;);</span>
+<span class="fc" id="L123">    private static final Pattern ANSI = Pattern.compile(&quot;\u001B\\[[;\\d]*[ -/]*[@-~]&quot;);</span>
+<span class="fc" id="L124">    private static final Pattern LEVEL_LINE = Pattern.compile(&quot;^\\[(WARNING|ERROR)] ?(.*)$&quot;);</span>
 
     /** This extension's own log lines, which describe the receipt itself. */
     private static final String OWN_PREFIX = &quot;ike-build-report&quot;;
 
-<span class="fc" id="L123">    private static final class State {</span>
+    /*
+     * A forked JVM's stderr arrives one line at a time, so one event can be
+     * many messages, and a line can carry what differs on every run:
+     *
+     *   [stderr] Exception in thread &quot;x&quot; java.io.UncheckedIOException: …
+     *   [stderr] 	at org.eclipse.jgit.transport.PackParser.fill(PackParser.java:1248)
+     *   [stderr] Caused by: java.io.EOFException: Packfile is truncated.
+     *   [stderr] 	... 2 more
+     *   [stderr] Nov 26, 2026 2:50:28 PM org.apache.lucene.internal.vectorization.VectorizationProvider lookup
+     *   [stderr] WARNING: You are running with unsupported Java 27. …
+     *   [stderr] 2026-11-26 14:56:07.709 java[23842:35584178] CVDisplayLinkStart error: -6661
+     *
+     * A stack trace is the line that begins it: its frames, causes and
+     * elisions are part of that message and are not counted again. The
+     * header line java.util.logging prints above its message, a date and a
+     * source, is part of the message on the line after it. A line macOS
+     * logged keeps its text without the time and the process it names.
+     */
+    private static final String STDERR = &quot;[stderr] &quot;;
+<span class="fc" id="L148">    private static final Pattern STACK_CONTINUATION = Pattern.compile(</span>
+            &quot;^\\s*(?:at [\\w$./&lt;&gt;-]+\\(.*\\)|\\.\\.\\. \\d+ (?:more|common frames omitted)|Caused by: .*|Suppressed: .*)$&quot;);
+<span class="fc" id="L150">    private static final Pattern JUL_HEADER = Pattern.compile(</span>
+            &quot;^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \\d{1,2}, \\d{4},? \\d{1,2}:\\d{2}:\\d{2}\\s?[AP]M [\\w$.]+(?: [\\w$&lt;&gt;]+)?$&quot;);
+<span class="fc" id="L152">    private static final Pattern MACOS_LOG_PREFIX = Pattern.compile(</span>
+            &quot;^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d+ [^\\[\\s]+\\[\\d+:\\d+] &quot;);
+
+    /** The home folder, written as {@code ~} so a warning reads the same for every account. */
+<span class="fc" id="L156">    private static final String HOME = System.getProperty(&quot;user.home&quot;, &quot;&quot;);</span>
+
+<span class="fc" id="L158">    private static final class State {</span>
         private int count;
-<span class="fc" id="L125">        private final Map&lt;String, Integer&gt; modules = new LinkedHashMap&lt;&gt;();</span>
-<span class="fc" id="L126">        private final Set&lt;String&gt; goals = new LinkedHashSet&lt;&gt;();</span>
-<span class="fc" id="L127">        private final Set&lt;String&gt; files = new java.util.HashSet&lt;&gt;();</span>
+<span class="fc" id="L160">        private final Map&lt;String, Integer&gt; modules = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L161">        private final Set&lt;String&gt; goals = new LinkedHashSet&lt;&gt;();</span>
+<span class="fc" id="L162">        private final Set&lt;String&gt; files = new java.util.HashSet&lt;&gt;();</span>
     }
 
-<span class="fc" id="L130">    private record Key(Level level, String kind, String message) {</span>
+<span class="fc" id="L165">    private record Key(Level level, String kind, String message) {</span>
     }
 
     /** The dependency-analysis heading each build thread last printed. */
-<span class="fc" id="L134">    private final Map&lt;Thread, String&gt; dependencyHeading = new java.util.concurrent.ConcurrentHashMap&lt;&gt;();</span>
+<span class="fc" id="L169">    private final Map&lt;Thread, String&gt; dependencyHeading = new java.util.concurrent.ConcurrentHashMap&lt;&gt;();</span>
 
-<span class="fc" id="L136">    private final Map&lt;Key, State&gt; messages = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L171">    private final Map&lt;Key, State&gt; messages = new LinkedHashMap&lt;&gt;();</span>
     private int overflow;
 
     /** Creates an empty collector. */
-<span class="fc" id="L140">    public ConsoleMessages() {</span>
-<span class="fc" id="L141">    }</span>
+<span class="fc" id="L175">    public ConsoleMessages() {</span>
+<span class="fc" id="L176">    }</span>
 
     /** Clears all recorded messages. */
     public synchronized void reset() {
-<span class="nc" id="L145">        messages.clear();</span>
-<span class="nc" id="L146">        dependencyHeading.clear();</span>
-<span class="nc" id="L147">        overflow = 0;</span>
-<span class="nc" id="L148">    }</span>
+<span class="nc" id="L180">        messages.clear();</span>
+<span class="nc" id="L181">        dependencyHeading.clear();</span>
+<span class="nc" id="L182">        overflow = 0;</span>
+<span class="nc" id="L183">    }</span>
 
     /**
      * Offers one rendered console line; lines that are not warnings or
@@ -159,58 +194,74 @@ public final class ConsoleMessages {
      *                when unknown
      */
     public void accept(String line, BuildActivity.Context context, String root) {
-<span class="pc bpc" id="L162" title="2 of 4 branches missed.">        if (line == null || line.isEmpty()) {</span>
-<span class="nc" id="L163">            return;</span>
+<span class="pc bpc" id="L197" title="2 of 4 branches missed.">        if (line == null || line.isEmpty()) {</span>
+<span class="nc" id="L198">            return;</span>
         }
-<span class="fc" id="L165">        String plain = ANSI.matcher(line).replaceAll(&quot;&quot;);</span>
-<span class="fc" id="L166">        int end = plain.indexOf('\n');</span>
-<span class="pc bpc" id="L167" title="1 of 2 branches missed.">        Matcher matcher = LEVEL_LINE.matcher(end &lt; 0 ? plain : plain.substring(0, end));</span>
-<span class="fc bfc" id="L168" title="All 2 branches covered.">        if (!matcher.matches()) {</span>
-<span class="fc" id="L169">            return;</span>
+<span class="fc" id="L200">        String plain = ANSI.matcher(line).replaceAll(&quot;&quot;);</span>
+<span class="fc" id="L201">        int end = plain.indexOf('\n');</span>
+<span class="pc bpc" id="L202" title="1 of 2 branches missed.">        Matcher matcher = LEVEL_LINE.matcher(end &lt; 0 ? plain : plain.substring(0, end));</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        if (!matcher.matches()) {</span>
+<span class="fc" id="L204">            return;</span>
         }
-<span class="fc" id="L171">        String message = matcher.group(2).strip();</span>
-<span class="fc bfc" id="L172" title="All 4 branches covered.">        if (message.isEmpty() || message.startsWith(OWN_PREFIX)) {</span>
-<span class="fc" id="L173">            return;</span>
+<span class="fc" id="L206">        String message = matcher.group(2).strip();</span>
+<span class="fc bfc" id="L207" title="All 4 branches covered.">        if (message.isEmpty() || message.startsWith(OWN_PREFIX)) {</span>
+<span class="fc" id="L208">            return;</span>
         }
-<span class="pc bpc" id="L175" title="1 of 4 branches missed.">        if (root != null &amp;&amp; !root.isEmpty()) {</span>
-<span class="fc" id="L176">            message = message.replace(root + &quot;/&quot;, &quot;&quot;).replace(root, &quot;.&quot;);</span>
+<span class="pc bpc" id="L210" title="1 of 4 branches missed.">        if (root != null &amp;&amp; !root.isEmpty()) {</span>
+<span class="fc" id="L211">            message = message.replace(root + &quot;/&quot;, &quot;&quot;).replace(root, &quot;.&quot;);</span>
         }
-<span class="pc bpc" id="L178" title="1 of 2 branches missed.">        if (message.length() &gt; MAX_MESSAGE_LENGTH) {</span>
-<span class="nc" id="L179">            message = message.substring(0, MAX_MESSAGE_LENGTH) + &quot;…&quot;;</span>
+<span class="fc" id="L213">        message = withoutHome(message, HOME);</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">        if (message.startsWith(STDERR)) {</span>
+<span class="fc" id="L215">            String body = message.substring(STDERR.length());</span>
+<span class="fc bfc" id="L216" title="All 4 branches covered.">            if (STACK_CONTINUATION.matcher(body).matches() || JUL_HEADER.matcher(body).matches()) {</span>
+<span class="fc" id="L217">                return;                                          // part of the message it belongs to</span>
+            }
+<span class="fc" id="L219">            message = STDERR + MACOS_LOG_PREFIX.matcher(body).replaceFirst(&quot;&quot;);</span>
         }
-<span class="fc" id="L181">        Level level = Level.valueOf(matcher.group(1));</span>
-<span class="fc" id="L182">        String kind = &quot;&quot;;</span>
-<span class="fc" id="L183">        String file = &quot;&quot;;</span>
-<span class="fc bfc" id="L184" title="All 2 branches covered.">        if (level == Level.WARNING) {</span>
+<span class="pc bpc" id="L221" title="1 of 2 branches missed.">        if (message.length() &gt; MAX_MESSAGE_LENGTH) {</span>
+<span class="nc" id="L222">            message = message.substring(0, MAX_MESSAGE_LENGTH) + &quot;…&quot;;</span>
+        }
+<span class="fc" id="L224">        Level level = Level.valueOf(matcher.group(1));</span>
+<span class="fc" id="L225">        String kind = &quot;&quot;;</span>
+<span class="fc" id="L226">        String file = &quot;&quot;;</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        if (level == Level.WARNING) {</span>
             // Errors keep their location: it is what a reader needs to fix them.
-<span class="fc" id="L186">            Matcher compiler = COMPILER_LINE.matcher(message);</span>
-<span class="fc bfc" id="L187" title="All 2 branches covered.">            if (compiler.matches()) {</span>
-<span class="fc" id="L188">                file = compiler.group(1);</span>
-<span class="fc" id="L189">                message = compiler.group(3);</span>
-<span class="fc bfc" id="L190" title="All 2 branches covered.">                kind = &quot;compiler: &quot; + (compiler.group(2) != null ? compiler.group(2) : lintCategory(message));</span>
-<span class="fc bfc" id="L191" title="All 2 branches covered.">            } else if (TEST_RESULT_LINE.matcher(message).matches()) {</span>
-<span class="fc" id="L192">                Matcher result = TEST_RESULT_LINE.matcher(message);</span>
-<span class="fc" id="L193">                result.matches();</span>
-<span class="fc bfc" id="L194" title="All 2 branches covered.">                if (result.group(3) == null) {</span>
-<span class="fc" id="L195">                    return;</span>
+<span class="fc" id="L229">            Matcher compiler = COMPILER_LINE.matcher(message);</span>
+<span class="fc bfc" id="L230" title="All 2 branches covered.">            if (compiler.matches()) {</span>
+<span class="fc" id="L231">                file = compiler.group(1);</span>
+<span class="fc" id="L232">                message = compiler.group(3);</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">                kind = &quot;compiler: &quot; + (compiler.group(2) != null ? compiler.group(2) : lintCategory(message));</span>
+<span class="fc bfc" id="L234" title="All 2 branches covered.">            } else if (TEST_RESULT_LINE.matcher(message).matches()) {</span>
+<span class="fc" id="L235">                Matcher result = TEST_RESULT_LINE.matcher(message);</span>
+<span class="fc" id="L236">                result.matches();</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">                if (result.group(3) == null) {</span>
+<span class="fc" id="L238">                    return;</span>
                 }
-<span class="fc" id="L197">                kind = TESTS_SKIPPED_KIND;</span>
-<span class="fc" id="L198">                message = result.group(3) + &quot; — &quot; + result.group(2) + &quot; of &quot; + result.group(1) + &quot; skipped&quot;;</span>
-<span class="fc bfc" id="L199" title="All 2 branches covered.">            } else if (context.goal().startsWith(DEPENDENCY_GOAL_PREFIX)) {</span>
-<span class="fc" id="L200">                Matcher heading = DEPENDENCY_HEADING.matcher(message);</span>
-<span class="fc bfc" id="L201" title="All 2 branches covered.">                if (heading.matches()) {</span>
+<span class="fc" id="L240">                kind = TESTS_SKIPPED_KIND;</span>
+<span class="fc" id="L241">                message = result.group(3) + &quot; — &quot; + result.group(2) + &quot; of &quot; + result.group(1) + &quot; skipped&quot;;</span>
+<span class="fc bfc" id="L242" title="All 2 branches covered.">            } else if (context.goal().startsWith(DEPENDENCY_GOAL_PREFIX)) {</span>
+<span class="fc" id="L243">                Matcher heading = DEPENDENCY_HEADING.matcher(message);</span>
+<span class="fc bfc" id="L244" title="All 2 branches covered.">                if (heading.matches()) {</span>
                     // The heading only names the lines that follow it.
-<span class="fc" id="L203">                    dependencyHeading.put(Thread.currentThread(), heading.group(1));</span>
-<span class="fc" id="L204">                    return;</span>
+<span class="fc" id="L246">                    dependencyHeading.put(Thread.currentThread(), heading.group(1));</span>
+<span class="fc" id="L247">                    return;</span>
                 }
-<span class="fc" id="L206">                String current = dependencyHeading.get(Thread.currentThread());</span>
-<span class="pc bpc" id="L207" title="2 of 4 branches missed.">                if (current != null &amp;&amp; DEPENDENCY_LINE.matcher(message).matches()) {</span>
-<span class="fc" id="L208">                    kind = &quot;dependency analysis: &quot; + current;</span>
+<span class="fc" id="L249">                String current = dependencyHeading.get(Thread.currentThread());</span>
+<span class="pc bpc" id="L250" title="2 of 4 branches missed.">                if (current != null &amp;&amp; DEPENDENCY_LINE.matcher(message).matches()) {</span>
+<span class="fc" id="L251">                    kind = &quot;dependency analysis: &quot; + current;</span>
                 }
             }
         }
-<span class="fc" id="L212">        record(new Key(level, kind, message), context, file);</span>
-<span class="fc" id="L213">    }</span>
+<span class="fc" id="L255">        record(new Key(level, kind, message), context, file);</span>
+<span class="fc" id="L256">    }</span>
+
+    /** Writes the home folder as {@code ~}; a home of {@code /} or none leaves the message as it is. */
+    static String withoutHome(String message, String home) {
+<span class="pc bpc" id="L260" title="1 of 4 branches missed.">        if (home == null || home.length() &lt; 2) {</span>
+<span class="fc" id="L261">            return message;</span>
+        }
+<span class="fc" id="L263">        return message.replace(home + &quot;/&quot;, &quot;~/&quot;);</span>
+    }
 
     /**
      * Names the lint category of a compiler warning that was printed
@@ -219,36 +270,36 @@ public final class ConsoleMessages {
      * commonest warnings is fixed.
      */
     private static String lintCategory(String message) {
-<span class="fc bfc" id="L222" title="All 2 branches covered.">        if (message.contains(&quot;has been deprecated and marked for removal&quot;)) {</span>
-<span class="fc" id="L223">            return &quot;removal&quot;;</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">        if (message.contains(&quot;has been deprecated and marked for removal&quot;)) {</span>
+<span class="fc" id="L274">            return &quot;removal&quot;;</span>
         }
-<span class="fc bfc" id="L225" title="All 2 branches covered.">        if (message.contains(&quot;has been deprecated&quot;)) {</span>
-<span class="fc" id="L226">            return &quot;deprecation&quot;;</span>
+<span class="fc bfc" id="L276" title="All 2 branches covered.">        if (message.contains(&quot;has been deprecated&quot;)) {</span>
+<span class="fc" id="L277">            return &quot;deprecation&quot;;</span>
         }
-<span class="fc" id="L228">        return &quot;other&quot;;</span>
+<span class="fc" id="L279">        return &quot;other&quot;;</span>
     }
 
     private synchronized void record(Key key, BuildActivity.Context context, String file) {
-<span class="fc" id="L232">        State state = messages.get(key);</span>
-<span class="fc bfc" id="L233" title="All 2 branches covered.">        if (state == null) {</span>
-<span class="pc bpc" id="L234" title="1 of 2 branches missed.">            if (messages.size() &gt;= MAX_DISTINCT) {</span>
-<span class="nc" id="L235">                overflow++;</span>
-<span class="nc" id="L236">                return;</span>
+<span class="fc" id="L283">        State state = messages.get(key);</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">        if (state == null) {</span>
+<span class="pc bpc" id="L285" title="1 of 2 branches missed.">            if (messages.size() &gt;= MAX_DISTINCT) {</span>
+<span class="nc" id="L286">                overflow++;</span>
+<span class="nc" id="L287">                return;</span>
             }
-<span class="fc" id="L238">            state = new State();</span>
-<span class="fc" id="L239">            messages.put(key, state);</span>
+<span class="fc" id="L289">            state = new State();</span>
+<span class="fc" id="L290">            messages.put(key, state);</span>
         }
-<span class="fc" id="L241">        state.count++;</span>
-<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (!file.isEmpty()) {</span>
-<span class="fc" id="L243">            state.files.add(file);</span>
+<span class="fc" id="L292">        state.count++;</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        if (!file.isEmpty()) {</span>
+<span class="fc" id="L294">            state.files.add(file);</span>
         }
-<span class="fc bfc" id="L245" title="All 2 branches covered.">        if (!context.module().isEmpty()) {</span>
-<span class="fc" id="L246">            state.modules.merge(context.module(), 1, Integer::sum);</span>
+<span class="fc bfc" id="L296" title="All 2 branches covered.">        if (!context.module().isEmpty()) {</span>
+<span class="fc" id="L297">            state.modules.merge(context.module(), 1, Integer::sum);</span>
         }
-<span class="fc bfc" id="L248" title="All 2 branches covered.">        if (!context.goal().isEmpty()) {</span>
-<span class="fc" id="L249">            state.goals.add(context.goal());</span>
+<span class="fc bfc" id="L299" title="All 2 branches covered.">        if (!context.goal().isEmpty()) {</span>
+<span class="fc" id="L300">            state.goals.add(context.goal());</span>
         }
-<span class="fc" id="L251">    }</span>
+<span class="fc" id="L302">    }</span>
 
     /**
      * Returns the consolidated messages: errors before warnings, then
@@ -257,22 +308,22 @@ public final class ConsoleMessages {
      * @return one item per distinct message
      */
     public synchronized List&lt;Item&gt; snapshot() {
-<span class="fc" id="L260">        List&lt;Item&gt; items = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L261" title="All 2 branches covered.">        for (Map.Entry&lt;Key, State&gt; entry : messages.entrySet()) {</span>
-<span class="fc" id="L262">            State state = entry.getValue();</span>
-<span class="fc" id="L263">            items.add(new Item(</span>
-<span class="fc" id="L264">                    entry.getKey().level(),</span>
-<span class="fc" id="L265">                    entry.getKey().message(),</span>
+<span class="fc" id="L311">        List&lt;Item&gt; items = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        for (Map.Entry&lt;Key, State&gt; entry : messages.entrySet()) {</span>
+<span class="fc" id="L313">            State state = entry.getValue();</span>
+<span class="fc" id="L314">            items.add(new Item(</span>
+<span class="fc" id="L315">                    entry.getKey().level(),</span>
+<span class="fc" id="L316">                    entry.getKey().message(),</span>
                     state.count,
-<span class="fc" id="L267">                    java.util.Collections.unmodifiableMap(new LinkedHashMap&lt;&gt;(state.modules)),</span>
-<span class="fc" id="L268">                    List.copyOf(state.goals),</span>
-<span class="fc" id="L269">                    entry.getKey().kind(),</span>
-<span class="fc" id="L270">                    state.files.size()));</span>
-<span class="fc" id="L271">        }</span>
+<span class="fc" id="L318">                    java.util.Collections.unmodifiableMap(new LinkedHashMap&lt;&gt;(state.modules)),</span>
+<span class="fc" id="L319">                    List.copyOf(state.goals),</span>
+<span class="fc" id="L320">                    entry.getKey().kind(),</span>
+<span class="fc" id="L321">                    state.files.size()));</span>
+<span class="fc" id="L322">        }</span>
         // The sort is stable, so first-seen order breaks ties.
-<span class="fc" id="L273">        items.sort(Comparator.comparing(Item::level)</span>
-<span class="fc" id="L274">                .thenComparing(Comparator.comparingInt(Item::count).reversed()));</span>
-<span class="fc" id="L275">        return items;</span>
+<span class="fc" id="L324">        items.sort(Comparator.comparing(Item::level)</span>
+<span class="fc" id="L325">                .thenComparing(Comparator.comparingInt(Item::count).reversed()));</span>
+<span class="fc" id="L326">        return items;</span>
     }
 
     /**
@@ -282,7 +333,7 @@ public final class ConsoleMessages {
      * @return the number of unrecorded lines
      */
     public synchronized int overflow() {
-<span class="nc" id="L285">        return overflow;</span>
+<span class="nc" id="L336">        return overflow;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

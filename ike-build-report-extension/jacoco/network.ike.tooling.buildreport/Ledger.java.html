@@ -29,9 +29,13 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  *     reason: accepted by design — see IKE-WORKSPACE.md
  *     since: 2026-08-10
  * console:
- *   ignore:               # console warnings that should not count
+ *   ignore:               # console warnings that cannot reasonably be removed; they do not count
  *     - match: &quot;Using incubator modules: jdk.incubator.vector&quot;
  *       reason: JVM notice, printed once per forked test JVM
+ *   outstanding:          # warnings to remove, each with its issue; they count, and gate nothing
+ *     - match: &quot;Mockito is currently self-attaching&quot;
+ *       issue: IKE-Network/ike-issues#N
+ *       reason: load Mockito as a -javaagent
  * measures:               # bounds on the session's measures (ike-issues#1207)
  *   - key: warnings.compiler.deprecation
  *     at-most: 415        # may not rise above; at-least is a floor
@@ -53,6 +57,7 @@ public final class Ledger {
     private final LedgerMode mode;
     private final List&lt;AcceptedEntry&gt; entries;
     private final List&lt;ConsoleIgnore&gt; consoleIgnores;
+    private final List&lt;ConsoleOutstanding&gt; consoleOutstanding;
     private final List&lt;MeasureEntry&gt; measures;
     private final List&lt;SizeEntry&gt; sizes;
 
@@ -60,14 +65,16 @@ public final class Ledger {
             LedgerMode mode,
             List&lt;AcceptedEntry&gt; entries,
             List&lt;ConsoleIgnore&gt; consoleIgnores,
+            List&lt;ConsoleOutstanding&gt; consoleOutstanding,
             List&lt;MeasureEntry&gt; measures,
-<span class="fc" id="L64">            List&lt;SizeEntry&gt; sizes) {</span>
-<span class="fc" id="L65">        this.mode = mode;</span>
-<span class="fc" id="L66">        this.entries = List.copyOf(entries);</span>
-<span class="fc" id="L67">        this.consoleIgnores = List.copyOf(consoleIgnores);</span>
-<span class="fc" id="L68">        this.measures = List.copyOf(measures);</span>
-<span class="fc" id="L69">        this.sizes = List.copyOf(sizes);</span>
-<span class="fc" id="L70">    }</span>
+<span class="fc" id="L70">            List&lt;SizeEntry&gt; sizes) {</span>
+<span class="fc" id="L71">        this.mode = mode;</span>
+<span class="fc" id="L72">        this.entries = List.copyOf(entries);</span>
+<span class="fc" id="L73">        this.consoleIgnores = List.copyOf(consoleIgnores);</span>
+<span class="fc" id="L74">        this.consoleOutstanding = List.copyOf(consoleOutstanding);</span>
+<span class="fc" id="L75">        this.measures = List.copyOf(measures);</span>
+<span class="fc" id="L76">        this.sizes = List.copyOf(sizes);</span>
+<span class="fc" id="L77">    }</span>
 
     /**
      * Returns the bounds this ledger places on the session's measures.
@@ -75,7 +82,7 @@ public final class Ledger {
      * @return the measure entries in declaration order
      */
     public List&lt;MeasureEntry&gt; measures() {
-<span class="fc" id="L78">        return measures;</span>
+<span class="fc" id="L85">        return measures;</span>
     }
 
     /**
@@ -84,7 +91,7 @@ public final class Ledger {
      * @return the size entries in declaration order
      */
     public List&lt;SizeEntry&gt; sizes() {
-<span class="fc" id="L87">        return sizes;</span>
+<span class="fc" id="L94">        return sizes;</span>
     }
 
     /**
@@ -93,7 +100,18 @@ public final class Ledger {
      * @return the ignore rules in declaration order
      */
     public List&lt;ConsoleIgnore&gt; consoleIgnores() {
-<span class="fc" id="L96">        return consoleIgnores;</span>
+<span class="fc" id="L103">        return consoleIgnores;</span>
+    }
+
+    /**
+     * Returns the console warnings this project means to remove, each with
+     * the issue that will remove it. A counted warning on neither this list
+     * nor the ignore list is a new kind, which gates in {@code mode: gate}.
+     *
+     * @return the outstanding entries in declaration order
+     */
+    public List&lt;ConsoleOutstanding&gt; consoleOutstanding() {
+<span class="fc" id="L114">        return consoleOutstanding;</span>
     }
 
     /**
@@ -102,7 +120,7 @@ public final class Ledger {
      * @return an empty ledger in {@link LedgerMode#REPORT} mode
      */
     public static Ledger empty() {
-<span class="fc" id="L105">        return new Ledger(LedgerMode.REPORT, List.of(), List.of(), List.of(), List.of());</span>
+<span class="fc" id="L123">        return new Ledger(LedgerMode.REPORT, List.of(), List.of(), List.of(), List.of(), List.of());</span>
     }
 
     /**
@@ -114,7 +132,7 @@ public final class Ledger {
      * @return the ledger
      */
     public static Ledger of(LedgerMode mode, List&lt;AcceptedEntry&gt; entries) {
-<span class="fc" id="L117">        return of(mode, entries, List.of());</span>
+<span class="fc" id="L135">        return of(mode, entries, List.of());</span>
     }
 
     /**
@@ -126,7 +144,7 @@ public final class Ledger {
      * @return the ledger
      */
     public static Ledger of(LedgerMode mode, List&lt;AcceptedEntry&gt; entries, List&lt;ConsoleIgnore&gt; consoleIgnores) {
-<span class="fc" id="L129">        return of(mode, entries, consoleIgnores, List.of(), List.of());</span>
+<span class="fc" id="L147">        return of(mode, entries, consoleIgnores, List.of(), List.of());</span>
     }
 
     /**
@@ -145,8 +163,29 @@ public final class Ledger {
             List&lt;ConsoleIgnore&gt; consoleIgnores,
             List&lt;MeasureEntry&gt; measures,
             List&lt;SizeEntry&gt; sizes) {
-<span class="fc" id="L148">        Objects.requireNonNull(mode, &quot;mode&quot;);</span>
-<span class="fc" id="L149">        return new Ledger(mode, entries, consoleIgnores, measures, sizes);</span>
+<span class="fc" id="L166">        return of(mode, entries, consoleIgnores, List.of(), measures, sizes);</span>
+    }
+
+    /**
+     * Creates a ledger from every part, the outstanding console warnings included.
+     *
+     * @param mode               the enforcement posture
+     * @param entries            the accepted entries in declaration order
+     * @param consoleIgnores     the console ignore rules in declaration order
+     * @param consoleOutstanding the console warnings to remove, in declaration order
+     * @param measures           the bounds on the session's measures
+     * @param sizes              the files and trees to size
+     * @return the ledger
+     */
+    public static Ledger of(
+            LedgerMode mode,
+            List&lt;AcceptedEntry&gt; entries,
+            List&lt;ConsoleIgnore&gt; consoleIgnores,
+            List&lt;ConsoleOutstanding&gt; consoleOutstanding,
+            List&lt;MeasureEntry&gt; measures,
+            List&lt;SizeEntry&gt; sizes) {
+<span class="fc" id="L187">        Objects.requireNonNull(mode, &quot;mode&quot;);</span>
+<span class="fc" id="L188">        return new Ledger(mode, entries, consoleIgnores, consoleOutstanding, measures, sizes);</span>
     }
 
     /**
@@ -158,181 +197,213 @@ public final class Ledger {
      * @throws IllegalArgumentException when the YAML shape is not a ledger
      */
     public static Ledger load(Path file) throws IOException {
-<span class="fc" id="L161">        Objects.requireNonNull(file, &quot;file&quot;);</span>
-<span class="fc bfc" id="L162" title="All 2 branches covered.">        if (!Files.exists(file)) {</span>
-<span class="fc" id="L163">            return empty();</span>
+<span class="fc" id="L200">        Objects.requireNonNull(file, &quot;file&quot;);</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        if (!Files.exists(file)) {</span>
+<span class="fc" id="L202">            return empty();</span>
         }
-<span class="fc" id="L165">        try (Reader reader = Files.newBufferedReader(file)) {</span>
-<span class="fc" id="L166">            Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));</span>
-<span class="fc" id="L167">            Object root = yaml.load(reader);</span>
-<span class="pc bpc" id="L168" title="1 of 2 branches missed.">            if (root == null) {</span>
-<span class="nc" id="L169">                return empty();</span>
+<span class="fc" id="L204">        try (Reader reader = Files.newBufferedReader(file)) {</span>
+<span class="fc" id="L205">            Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));</span>
+<span class="fc" id="L206">            Object root = yaml.load(reader);</span>
+<span class="pc bpc" id="L207" title="1 of 2 branches missed.">            if (root == null) {</span>
+<span class="nc" id="L208">                return empty();</span>
             }
-<span class="pc bpc" id="L171" title="1 of 2 branches missed.">            if (!(root instanceof Map)) {</span>
-<span class="nc" id="L172">                throw new IllegalArgumentException(</span>
-<span class="nc" id="L173">                        &quot;ledger root must be a mapping, was: &quot; + root.getClass().getSimpleName());</span>
+<span class="pc bpc" id="L210" title="1 of 2 branches missed.">            if (!(root instanceof Map)) {</span>
+<span class="nc" id="L211">                throw new IllegalArgumentException(</span>
+<span class="nc" id="L212">                        &quot;ledger root must be a mapping, was: &quot; + root.getClass().getSimpleName());</span>
             }
-<span class="fc" id="L175">            Map&lt;?, ?&gt; map = (Map&lt;?, ?&gt;) root;</span>
-<span class="fc" id="L176">            LedgerMode mode = parseMode(map.get(&quot;mode&quot;));</span>
-<span class="fc" id="L177">            List&lt;AcceptedEntry&gt; entries = parseEntries(map.get(&quot;accepted&quot;));</span>
-<span class="fc" id="L178">            return new Ledger(mode, entries, parseConsoleIgnores(map.get(&quot;console&quot;)),</span>
-<span class="fc" id="L179">                    parseMeasures(map.get(&quot;measures&quot;)), parseSizes(map.get(&quot;sizes&quot;)));</span>
-<span class="nc bnc" id="L180" title="All 2 branches missed.">        }</span>
+<span class="fc" id="L214">            Map&lt;?, ?&gt; map = (Map&lt;?, ?&gt;) root;</span>
+<span class="fc" id="L215">            LedgerMode mode = parseMode(map.get(&quot;mode&quot;));</span>
+<span class="fc" id="L216">            List&lt;AcceptedEntry&gt; entries = parseEntries(map.get(&quot;accepted&quot;));</span>
+<span class="fc" id="L217">            return new Ledger(mode, entries, parseConsoleIgnores(map.get(&quot;console&quot;)),</span>
+<span class="fc" id="L218">                    parseConsoleOutstanding(map.get(&quot;console&quot;)),</span>
+<span class="fc" id="L219">                    parseMeasures(map.get(&quot;measures&quot;)), parseSizes(map.get(&quot;sizes&quot;)));</span>
+<span class="nc bnc" id="L220" title="All 2 branches missed.">        }</span>
     }
 
     private static List&lt;MeasureEntry&gt; parseMeasures(Object value) {
-<span class="fc bfc" id="L184" title="All 2 branches covered.">        if (value == null) {</span>
-<span class="fc" id="L185">            return List.of();</span>
+<span class="fc bfc" id="L224" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L225">            return List.of();</span>
         }
-<span class="pc bpc" id="L187" title="1 of 2 branches missed.">        if (!(value instanceof List)) {</span>
-<span class="nc" id="L188">            throw new IllegalArgumentException(</span>
-<span class="nc" id="L189">                    &quot;measures must be a list, was: &quot; + value.getClass().getSimpleName());</span>
+<span class="pc bpc" id="L227" title="1 of 2 branches missed.">        if (!(value instanceof List)) {</span>
+<span class="nc" id="L228">            throw new IllegalArgumentException(</span>
+<span class="nc" id="L229">                    &quot;measures must be a list, was: &quot; + value.getClass().getSimpleName());</span>
         }
-<span class="fc" id="L191">        List&lt;MeasureEntry&gt; measures = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L192" title="All 2 branches covered.">        for (Object item : (List&lt;?&gt;) value) {</span>
-<span class="pc bpc" id="L193" title="1 of 2 branches missed.">            if (!(item instanceof Map)) {</span>
-<span class="nc" id="L194">                throw new IllegalArgumentException(&quot;measure entries must be mappings, found: &quot; + item);</span>
+<span class="fc" id="L231">        List&lt;MeasureEntry&gt; measures = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L232" title="All 2 branches covered.">        for (Object item : (List&lt;?&gt;) value) {</span>
+<span class="pc bpc" id="L233" title="1 of 2 branches missed.">            if (!(item instanceof Map)) {</span>
+<span class="nc" id="L234">                throw new IllegalArgumentException(&quot;measure entries must be mappings, found: &quot; + item);</span>
             }
-<span class="fc" id="L196">            Map&lt;?, ?&gt; entry = (Map&lt;?, ?&gt;) item;</span>
-<span class="fc" id="L197">            Object key = entry.get(&quot;key&quot;);</span>
-<span class="pc bpc" id="L198" title="1 of 2 branches missed.">            if (key == null) {</span>
-<span class="nc" id="L199">                throw new IllegalArgumentException(&quot;measure entry is missing its key: &quot; + entry);</span>
+<span class="fc" id="L236">            Map&lt;?, ?&gt; entry = (Map&lt;?, ?&gt;) item;</span>
+<span class="fc" id="L237">            Object key = entry.get(&quot;key&quot;);</span>
+<span class="pc bpc" id="L238" title="1 of 2 branches missed.">            if (key == null) {</span>
+<span class="nc" id="L239">                throw new IllegalArgumentException(&quot;measure entry is missing its key: &quot; + entry);</span>
             }
-<span class="fc" id="L201">            MeasureEntry.Bound bound = null;</span>
-<span class="fc" id="L202">            Object limit = null;</span>
-<span class="fc bfc" id="L203" title="All 2 branches covered.">            for (MeasureEntry.Bound candidate : MeasureEntry.Bound.values()) {</span>
-<span class="fc" id="L204">                Object declared = entry.get(candidate.yaml());</span>
-<span class="fc bfc" id="L205" title="All 2 branches covered.">                if (declared == null) {</span>
-<span class="fc" id="L206">                    continue;</span>
+<span class="fc" id="L241">            MeasureEntry.Bound bound = null;</span>
+<span class="fc" id="L242">            Object limit = null;</span>
+<span class="fc bfc" id="L243" title="All 2 branches covered.">            for (MeasureEntry.Bound candidate : MeasureEntry.Bound.values()) {</span>
+<span class="fc" id="L244">                Object declared = entry.get(candidate.yaml());</span>
+<span class="fc bfc" id="L245" title="All 2 branches covered.">                if (declared == null) {</span>
+<span class="fc" id="L246">                    continue;</span>
                 }
-<span class="fc bfc" id="L208" title="All 2 branches covered.">                if (bound != null) {</span>
-<span class="fc" id="L209">                    throw new IllegalArgumentException(</span>
+<span class="fc bfc" id="L248" title="All 2 branches covered.">                if (bound != null) {</span>
+<span class="fc" id="L249">                    throw new IllegalArgumentException(</span>
                             &quot;measure entry '&quot; + key + &quot;' declares both at-most and at-least&quot;);
                 }
-<span class="fc" id="L212">                bound = candidate;</span>
-<span class="fc" id="L213">                limit = declared;</span>
+<span class="fc" id="L252">                bound = candidate;</span>
+<span class="fc" id="L253">                limit = declared;</span>
             }
-<span class="fc bfc" id="L215" title="All 2 branches covered.">            if (bound == null) {</span>
-<span class="fc" id="L216">                throw new IllegalArgumentException(&quot;measure entry '&quot; + key + &quot;' needs at-most or at-least&quot;);</span>
+<span class="fc bfc" id="L255" title="All 2 branches covered.">            if (bound == null) {</span>
+<span class="fc" id="L256">                throw new IllegalArgumentException(&quot;measure entry '&quot; + key + &quot;' needs at-most or at-least&quot;);</span>
             }
-<span class="fc bfc" id="L218" title="All 2 branches covered.">            if (!(limit instanceof Number)) {</span>
-<span class="fc" id="L219">                throw new IllegalArgumentException(</span>
-<span class="fc" id="L220">                        &quot;measure entry '&quot; + key + &quot;' &quot; + bound.yaml() + &quot; must be a number, was: &quot; + limit);</span>
+<span class="fc bfc" id="L258" title="All 2 branches covered.">            if (!(limit instanceof Number)) {</span>
+<span class="fc" id="L259">                throw new IllegalArgumentException(</span>
+<span class="fc" id="L260">                        &quot;measure entry '&quot; + key + &quot;' &quot; + bound.yaml() + &quot; must be a number, was: &quot; + limit);</span>
             }
-<span class="fc" id="L222">            Object slack = entry.get(&quot;slack&quot;);</span>
-<span class="pc bpc" id="L223" title="1 of 4 branches missed.">            if (slack != null &amp;&amp; !(slack instanceof Number)) {</span>
-<span class="nc" id="L224">                throw new IllegalArgumentException(</span>
+<span class="fc" id="L262">            Object slack = entry.get(&quot;slack&quot;);</span>
+<span class="pc bpc" id="L263" title="1 of 4 branches missed.">            if (slack != null &amp;&amp; !(slack instanceof Number)) {</span>
+<span class="nc" id="L264">                throw new IllegalArgumentException(</span>
                         &quot;measure entry '&quot; + key + &quot;' slack must be a number, was: &quot; + slack);
             }
-<span class="fc" id="L227">            measures.add(new MeasureEntry(</span>
-<span class="fc" id="L228">                    String.valueOf(key),</span>
+<span class="fc" id="L267">            measures.add(new MeasureEntry(</span>
+<span class="fc" id="L268">                    String.valueOf(key),</span>
                     bound,
-<span class="fc" id="L230">                    ((Number) limit).doubleValue(),</span>
-<span class="fc bfc" id="L231" title="All 2 branches covered.">                    slack == null ? 0.0 : ((Number) slack).doubleValue(),</span>
-<span class="fc bfc" id="L232" title="All 2 branches covered.">                    entry.get(&quot;reason&quot;) == null ? &quot;&quot; : String.valueOf(entry.get(&quot;reason&quot;)),</span>
-<span class="fc" id="L233">                    stringifySince(entry.get(&quot;since&quot;)),</span>
-<span class="fc bfc" id="L234" title="All 2 branches covered.">                    entry.get(&quot;mode&quot;) == null ? null : parseMode(entry.get(&quot;mode&quot;))));</span>
-<span class="fc" id="L235">        }</span>
-<span class="fc" id="L236">        return measures;</span>
+<span class="fc" id="L270">                    ((Number) limit).doubleValue(),</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">                    slack == null ? 0.0 : ((Number) slack).doubleValue(),</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">                    entry.get(&quot;reason&quot;) == null ? &quot;&quot; : String.valueOf(entry.get(&quot;reason&quot;)),</span>
+<span class="fc" id="L273">                    stringifySince(entry.get(&quot;since&quot;)),</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">                    entry.get(&quot;mode&quot;) == null ? null : parseMode(entry.get(&quot;mode&quot;))));</span>
+<span class="fc" id="L275">        }</span>
+<span class="fc" id="L276">        return measures;</span>
     }
 
     private static List&lt;SizeEntry&gt; parseSizes(Object value) {
-<span class="fc bfc" id="L240" title="All 2 branches covered.">        if (value == null) {</span>
-<span class="fc" id="L241">            return List.of();</span>
+<span class="fc bfc" id="L280" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L281">            return List.of();</span>
         }
-<span class="pc bpc" id="L243" title="1 of 2 branches missed.">        if (!(value instanceof List)) {</span>
-<span class="nc" id="L244">            throw new IllegalArgumentException(</span>
-<span class="nc" id="L245">                    &quot;sizes must be a list, was: &quot; + value.getClass().getSimpleName());</span>
+<span class="pc bpc" id="L283" title="1 of 2 branches missed.">        if (!(value instanceof List)) {</span>
+<span class="nc" id="L284">            throw new IllegalArgumentException(</span>
+<span class="nc" id="L285">                    &quot;sizes must be a list, was: &quot; + value.getClass().getSimpleName());</span>
         }
-<span class="fc" id="L247">        List&lt;SizeEntry&gt; sizes = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L248" title="All 2 branches covered.">        for (Object item : (List&lt;?&gt;) value) {</span>
-<span class="pc bpc" id="L249" title="1 of 2 branches missed.">            if (!(item instanceof Map)) {</span>
-<span class="nc" id="L250">                throw new IllegalArgumentException(&quot;size entries must be mappings, found: &quot; + item);</span>
+<span class="fc" id="L287">        List&lt;SizeEntry&gt; sizes = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L288" title="All 2 branches covered.">        for (Object item : (List&lt;?&gt;) value) {</span>
+<span class="pc bpc" id="L289" title="1 of 2 branches missed.">            if (!(item instanceof Map)) {</span>
+<span class="nc" id="L290">                throw new IllegalArgumentException(&quot;size entries must be mappings, found: &quot; + item);</span>
             }
-<span class="fc" id="L252">            Map&lt;?, ?&gt; entry = (Map&lt;?, ?&gt;) item;</span>
-<span class="fc" id="L253">            Object key = entry.get(&quot;key&quot;);</span>
-<span class="fc" id="L254">            Object path = entry.get(&quot;path&quot;);</span>
-<span class="pc bpc" id="L255" title="1 of 4 branches missed.">            if (key == null || path == null) {</span>
-<span class="fc" id="L256">                throw new IllegalArgumentException(&quot;size entry needs a key and a path: &quot; + entry);</span>
+<span class="fc" id="L292">            Map&lt;?, ?&gt; entry = (Map&lt;?, ?&gt;) item;</span>
+<span class="fc" id="L293">            Object key = entry.get(&quot;key&quot;);</span>
+<span class="fc" id="L294">            Object path = entry.get(&quot;path&quot;);</span>
+<span class="pc bpc" id="L295" title="1 of 4 branches missed.">            if (key == null || path == null) {</span>
+<span class="fc" id="L296">                throw new IllegalArgumentException(&quot;size entry needs a key and a path: &quot; + entry);</span>
             }
-<span class="fc" id="L258">            sizes.add(new SizeEntry(String.valueOf(key), String.valueOf(path)));</span>
-<span class="fc" id="L259">        }</span>
-<span class="fc" id="L260">        return sizes;</span>
+<span class="fc" id="L298">            sizes.add(new SizeEntry(String.valueOf(key), String.valueOf(path)));</span>
+<span class="fc" id="L299">        }</span>
+<span class="fc" id="L300">        return sizes;</span>
     }
 
     private static List&lt;ConsoleIgnore&gt; parseConsoleIgnores(Object console) {
-<span class="fc bfc" id="L264" title="All 2 branches covered.">        if (console == null) {</span>
-<span class="fc" id="L265">            return List.of();</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        if (console == null) {</span>
+<span class="fc" id="L305">            return List.of();</span>
         }
-<span class="pc bpc" id="L267" title="1 of 2 branches missed.">        if (!(console instanceof Map)) {</span>
-<span class="nc" id="L268">            throw new IllegalArgumentException(</span>
-<span class="nc" id="L269">                    &quot;console must be a mapping, was: &quot; + console.getClass().getSimpleName());</span>
+<span class="pc bpc" id="L307" title="1 of 2 branches missed.">        if (!(console instanceof Map)) {</span>
+<span class="nc" id="L308">            throw new IllegalArgumentException(</span>
+<span class="nc" id="L309">                    &quot;console must be a mapping, was: &quot; + console.getClass().getSimpleName());</span>
         }
-<span class="fc" id="L271">        Object value = ((Map&lt;?, ?&gt;) console).get(&quot;ignore&quot;);</span>
-<span class="pc bpc" id="L272" title="1 of 2 branches missed.">        if (value == null) {</span>
-<span class="nc" id="L273">            return List.of();</span>
+<span class="fc" id="L311">        Object value = ((Map&lt;?, ?&gt;) console).get(&quot;ignore&quot;);</span>
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L313">            return List.of();</span>
         }
-<span class="pc bpc" id="L275" title="1 of 2 branches missed.">        if (!(value instanceof List)) {</span>
-<span class="nc" id="L276">            throw new IllegalArgumentException(</span>
-<span class="nc" id="L277">                    &quot;console ignore must be a list, was: &quot; + value.getClass().getSimpleName());</span>
+<span class="pc bpc" id="L315" title="1 of 2 branches missed.">        if (!(value instanceof List)) {</span>
+<span class="nc" id="L316">            throw new IllegalArgumentException(</span>
+<span class="nc" id="L317">                    &quot;console ignore must be a list, was: &quot; + value.getClass().getSimpleName());</span>
         }
-<span class="fc" id="L279">        List&lt;ConsoleIgnore&gt; rules = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L280" title="All 2 branches covered.">        for (Object item : (List&lt;?&gt;) value) {</span>
+<span class="fc" id="L319">        List&lt;ConsoleIgnore&gt; rules = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">        for (Object item : (List&lt;?&gt;) value) {</span>
             // A bare string is a rule with no reason.
-<span class="fc bfc" id="L282" title="All 2 branches covered.">            Object match = item instanceof Map ? ((Map&lt;?, ?&gt;) item).get(&quot;match&quot;) : item;</span>
-<span class="fc bfc" id="L283" title="All 2 branches covered.">            Object reason = item instanceof Map ? ((Map&lt;?, ?&gt;) item).get(&quot;reason&quot;) : null;</span>
-<span class="pc bpc" id="L284" title="2 of 4 branches missed.">            if (match == null || String.valueOf(match).isBlank()) {</span>
-<span class="nc" id="L285">                throw new IllegalArgumentException(&quot;console ignore rule is missing its match text: &quot; + item);</span>
+<span class="fc bfc" id="L322" title="All 2 branches covered.">            Object match = item instanceof Map ? ((Map&lt;?, ?&gt;) item).get(&quot;match&quot;) : item;</span>
+<span class="fc bfc" id="L323" title="All 2 branches covered.">            Object reason = item instanceof Map ? ((Map&lt;?, ?&gt;) item).get(&quot;reason&quot;) : null;</span>
+<span class="pc bpc" id="L324" title="2 of 4 branches missed.">            if (match == null || String.valueOf(match).isBlank()) {</span>
+<span class="nc" id="L325">                throw new IllegalArgumentException(&quot;console ignore rule is missing its match text: &quot; + item);</span>
             }
-<span class="fc" id="L287">            rules.add(new ConsoleIgnore(</span>
-<span class="fc bfc" id="L288" title="All 2 branches covered.">                    String.valueOf(match), reason == null ? &quot;&quot; : String.valueOf(reason).strip()));</span>
-<span class="fc" id="L289">        }</span>
-<span class="fc" id="L290">        return rules;</span>
+<span class="fc" id="L327">            rules.add(new ConsoleIgnore(</span>
+<span class="fc bfc" id="L328" title="All 2 branches covered.">                    String.valueOf(match), reason == null ? &quot;&quot; : String.valueOf(reason).strip()));</span>
+<span class="fc" id="L329">        }</span>
+<span class="fc" id="L330">        return rules;</span>
+    }
+
+    private static List&lt;ConsoleOutstanding&gt; parseConsoleOutstanding(Object console) {
+<span class="fc bfc" id="L334" title="All 2 branches covered.">        if (!(console instanceof Map)) {</span>
+<span class="fc" id="L335">            return List.of();                                    // the ignore list's parse reports a wrong shape</span>
+        }
+<span class="fc" id="L337">        Object value = ((Map&lt;?, ?&gt;) console).get(&quot;outstanding&quot;);</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L339">            return List.of();</span>
+        }
+<span class="pc bpc" id="L341" title="1 of 2 branches missed.">        if (!(value instanceof List)) {</span>
+<span class="nc" id="L342">            throw new IllegalArgumentException(</span>
+<span class="nc" id="L343">                    &quot;console outstanding must be a list, was: &quot; + value.getClass().getSimpleName());</span>
+        }
+<span class="fc" id="L345">        List&lt;ConsoleOutstanding&gt; entries = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        for (Object item : (List&lt;?&gt;) value) {</span>
+<span class="pc bpc" id="L347" title="1 of 2 branches missed.">            if (!(item instanceof Map)) {</span>
+<span class="nc" id="L348">                throw new IllegalArgumentException(</span>
+                        &quot;an outstanding console entry must be a mapping with match and issue: &quot; + item);
+            }
+<span class="fc" id="L351">            Map&lt;?, ?&gt; entry = (Map&lt;?, ?&gt;) item;</span>
+<span class="fc" id="L352">            Object match = entry.get(&quot;match&quot;);</span>
+<span class="fc" id="L353">            Object issue = entry.get(&quot;issue&quot;);</span>
+<span class="fc" id="L354">            Object reason = entry.get(&quot;reason&quot;);</span>
+<span class="pc bpc" id="L355" title="2 of 4 branches missed.">            if (match == null || String.valueOf(match).isBlank()) {</span>
+<span class="nc" id="L356">                throw new IllegalArgumentException(&quot;outstanding console entry is missing its match text: &quot; + item);</span>
+            }
+<span class="fc bfc" id="L358" title="All 2 branches covered.">            entries.add(new ConsoleOutstanding(String.valueOf(match), issue == null ? null : String.valueOf(issue).strip(),</span>
+<span class="fc bfc" id="L359" title="All 2 branches covered.">                    reason == null ? &quot;&quot; : String.valueOf(reason).strip()));</span>
+<span class="fc" id="L360">        }</span>
+<span class="fc" id="L361">        return entries;</span>
     }
 
     private static LedgerMode parseMode(Object value) {
-<span class="fc bfc" id="L294" title="All 2 branches covered.">        if (value == null) {</span>
-<span class="fc" id="L295">            return LedgerMode.REPORT;</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L366">            return LedgerMode.REPORT;</span>
         }
-<span class="fc" id="L297">        String text = String.valueOf(value).strip().toUpperCase(Locale.ROOT);</span>
+<span class="fc" id="L368">        String text = String.valueOf(value).strip().toUpperCase(Locale.ROOT);</span>
         try {
-<span class="fc" id="L299">            return LedgerMode.valueOf(text);</span>
-<span class="fc" id="L300">        } catch (IllegalArgumentException e) {</span>
-<span class="fc" id="L301">            throw new IllegalArgumentException(&quot;mode must be report or gate, was: &quot; + value);</span>
+<span class="fc" id="L370">            return LedgerMode.valueOf(text);</span>
+<span class="fc" id="L371">        } catch (IllegalArgumentException e) {</span>
+<span class="fc" id="L372">            throw new IllegalArgumentException(&quot;mode must be report or gate, was: &quot; + value);</span>
         }
     }
 
     private static List&lt;AcceptedEntry&gt; parseEntries(Object value) {
-<span class="fc bfc" id="L306" title="All 2 branches covered.">        if (value == null) {</span>
-<span class="fc" id="L307">            return List.of();</span>
+<span class="fc bfc" id="L377" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L378">            return List.of();</span>
         }
-<span class="pc bpc" id="L309" title="1 of 2 branches missed.">        if (!(value instanceof List)) {</span>
-<span class="nc" id="L310">            throw new IllegalArgumentException(</span>
-<span class="nc" id="L311">                    &quot;accepted must be a list, was: &quot; + value.getClass().getSimpleName());</span>
+<span class="pc bpc" id="L380" title="1 of 2 branches missed.">        if (!(value instanceof List)) {</span>
+<span class="nc" id="L381">            throw new IllegalArgumentException(</span>
+<span class="nc" id="L382">                    &quot;accepted must be a list, was: &quot; + value.getClass().getSimpleName());</span>
         }
-<span class="fc" id="L313">        List&lt;AcceptedEntry&gt; entries = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L314" title="All 2 branches covered.">        for (Object item : (List&lt;?&gt;) value) {</span>
-<span class="pc bpc" id="L315" title="1 of 2 branches missed.">            if (!(item instanceof Map)) {</span>
-<span class="nc" id="L316">                throw new IllegalArgumentException(&quot;accepted entries must be mappings, found: &quot; + item);</span>
+<span class="fc" id="L384">        List&lt;AcceptedEntry&gt; entries = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L385" title="All 2 branches covered.">        for (Object item : (List&lt;?&gt;) value) {</span>
+<span class="pc bpc" id="L386" title="1 of 2 branches missed.">            if (!(item instanceof Map)) {</span>
+<span class="nc" id="L387">                throw new IllegalArgumentException(&quot;accepted entries must be mappings, found: &quot; + item);</span>
             }
-<span class="fc" id="L318">            Map&lt;?, ?&gt; entry = (Map&lt;?, ?&gt;) item;</span>
-<span class="fc" id="L319">            Object key = entry.get(&quot;key&quot;);</span>
-<span class="pc bpc" id="L320" title="1 of 2 branches missed.">            if (key == null) {</span>
-<span class="nc" id="L321">                throw new IllegalArgumentException(&quot;accepted entry is missing its key: &quot; + entry);</span>
+<span class="fc" id="L389">            Map&lt;?, ?&gt; entry = (Map&lt;?, ?&gt;) item;</span>
+<span class="fc" id="L390">            Object key = entry.get(&quot;key&quot;);</span>
+<span class="pc bpc" id="L391" title="1 of 2 branches missed.">            if (key == null) {</span>
+<span class="nc" id="L392">                throw new IllegalArgumentException(&quot;accepted entry is missing its key: &quot; + entry);</span>
             }
-<span class="fc" id="L323">            Object count = entry.get(&quot;count&quot;);</span>
-<span class="fc bfc" id="L324" title="All 2 branches covered.">            if (!(count instanceof Integer)) {</span>
-<span class="fc" id="L325">                throw new IllegalArgumentException(</span>
+<span class="fc" id="L394">            Object count = entry.get(&quot;count&quot;);</span>
+<span class="fc bfc" id="L395" title="All 2 branches covered.">            if (!(count instanceof Integer)) {</span>
+<span class="fc" id="L396">                throw new IllegalArgumentException(</span>
                         &quot;accepted entry '&quot; + key + &quot;' needs an integer count, was: &quot; + count);
             }
-<span class="fc" id="L328">            entries.add(new AcceptedEntry(</span>
-<span class="fc" id="L329">                    String.valueOf(key),</span>
-<span class="fc" id="L330">                    (Integer) count,</span>
-<span class="fc bfc" id="L331" title="All 2 branches covered.">                    entry.get(&quot;reason&quot;) == null ? &quot;&quot; : String.valueOf(entry.get(&quot;reason&quot;)),</span>
-<span class="fc" id="L332">                    stringifySince(entry.get(&quot;since&quot;)),</span>
-<span class="fc bfc" id="L333" title="All 2 branches covered.">                    entry.get(&quot;mode&quot;) == null ? null : parseMode(entry.get(&quot;mode&quot;))));</span>
-<span class="fc" id="L334">        }</span>
-<span class="fc" id="L335">        return entries;</span>
+<span class="fc" id="L399">            entries.add(new AcceptedEntry(</span>
+<span class="fc" id="L400">                    String.valueOf(key),</span>
+<span class="fc" id="L401">                    (Integer) count,</span>
+<span class="fc bfc" id="L402" title="All 2 branches covered.">                    entry.get(&quot;reason&quot;) == null ? &quot;&quot; : String.valueOf(entry.get(&quot;reason&quot;)),</span>
+<span class="fc" id="L403">                    stringifySince(entry.get(&quot;since&quot;)),</span>
+<span class="fc bfc" id="L404" title="All 2 branches covered.">                    entry.get(&quot;mode&quot;) == null ? null : parseMode(entry.get(&quot;mode&quot;))));</span>
+<span class="fc" id="L405">        }</span>
+<span class="fc" id="L406">        return entries;</span>
     }
 
     /**
@@ -343,16 +414,16 @@ public final class Ledger {
      * mapped back to the date the author wrote.&lt;/p&gt;
      */
     private static String stringifySince(Object value) {
-<span class="fc bfc" id="L346" title="All 2 branches covered.">        if (value == null) {</span>
-<span class="fc" id="L347">            return &quot;&quot;;</span>
+<span class="fc bfc" id="L417" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L418">            return &quot;&quot;;</span>
         }
-<span class="pc bpc" id="L349" title="1 of 2 branches missed.">        if (value instanceof java.util.Date date) {</span>
-<span class="fc" id="L350">            return java.time.Instant.ofEpochMilli(date.getTime())</span>
-<span class="fc" id="L351">                    .atZone(java.time.ZoneOffset.UTC)</span>
-<span class="fc" id="L352">                    .toLocalDate()</span>
-<span class="fc" id="L353">                    .toString();</span>
+<span class="pc bpc" id="L420" title="1 of 2 branches missed.">        if (value instanceof java.util.Date date) {</span>
+<span class="fc" id="L421">            return java.time.Instant.ofEpochMilli(date.getTime())</span>
+<span class="fc" id="L422">                    .atZone(java.time.ZoneOffset.UTC)</span>
+<span class="fc" id="L423">                    .toLocalDate()</span>
+<span class="fc" id="L424">                    .toString();</span>
         }
-<span class="nc" id="L355">        return String.valueOf(value);</span>
+<span class="nc" id="L426">        return String.valueOf(value);</span>
     }
 
     /**
@@ -361,7 +432,7 @@ public final class Ledger {
      * @return the ledger's mode; {@link LedgerMode#REPORT} when undeclared
      */
     public LedgerMode mode() {
-<span class="fc" id="L364">        return mode;</span>
+<span class="fc" id="L435">        return mode;</span>
     }
 
     /**
@@ -370,7 +441,7 @@ public final class Ledger {
      * @return an immutable list of accepted entries
      */
     public List&lt;AcceptedEntry&gt; entries() {
-<span class="fc" id="L373">        return entries;</span>
+<span class="fc" id="L444">        return entries;</span>
     }
 
     /**
@@ -386,49 +457,49 @@ public final class Ledger {
      * @return the evaluation backing the receipt's sections
      */
     public LedgerEvaluation evaluate(List&lt;Finding&gt; findings) {
-<span class="fc" id="L389">        Objects.requireNonNull(findings, &quot;findings&quot;);</span>
-<span class="fc" id="L390">        List&lt;Finding&gt; failures = new ArrayList&lt;&gt;();</span>
-<span class="fc" id="L391">        Map&lt;String, List&lt;Finding&gt;&gt; warningsByKey = new LinkedHashMap&lt;&gt;();</span>
-<span class="fc bfc" id="L392" title="All 2 branches covered.">        for (Finding finding : findings) {</span>
-<span class="fc bfc" id="L393" title="All 2 branches covered.">            if (finding.severity() == Severity.ERROR) {</span>
-<span class="fc" id="L394">                failures.add(finding);</span>
+<span class="fc" id="L460">        Objects.requireNonNull(findings, &quot;findings&quot;);</span>
+<span class="fc" id="L461">        List&lt;Finding&gt; failures = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L462">        Map&lt;String, List&lt;Finding&gt;&gt; warningsByKey = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L463" title="All 2 branches covered.">        for (Finding finding : findings) {</span>
+<span class="fc bfc" id="L464" title="All 2 branches covered.">            if (finding.severity() == Severity.ERROR) {</span>
+<span class="fc" id="L465">                failures.add(finding);</span>
             } else {
-<span class="fc" id="L396">                warningsByKey.computeIfAbsent(finding.key(), k -&gt; new ArrayList&lt;&gt;()).add(finding);</span>
+<span class="fc" id="L467">                warningsByKey.computeIfAbsent(finding.key(), k -&gt; new ArrayList&lt;&gt;()).add(finding);</span>
             }
-<span class="fc" id="L398">        }</span>
+<span class="fc" id="L469">        }</span>
 
-<span class="fc" id="L400">        Map&lt;String, AcceptedEntry&gt; entriesByKey = new LinkedHashMap&lt;&gt;();</span>
-<span class="fc bfc" id="L401" title="All 2 branches covered.">        for (AcceptedEntry entry : entries) {</span>
-<span class="fc" id="L402">            entriesByKey.put(entry.key(), entry);</span>
-<span class="fc" id="L403">        }</span>
+<span class="fc" id="L471">        Map&lt;String, AcceptedEntry&gt; entriesByKey = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L472" title="All 2 branches covered.">        for (AcceptedEntry entry : entries) {</span>
+<span class="fc" id="L473">            entriesByKey.put(entry.key(), entry);</span>
+<span class="fc" id="L474">        }</span>
 
-<span class="fc" id="L405">        List&lt;LedgerEvaluation.AttentionItem&gt; attention = new ArrayList&lt;&gt;();</span>
-<span class="fc" id="L406">        List&lt;LedgerEvaluation.AcceptedStatus&gt; accepted = new ArrayList&lt;&gt;();</span>
-<span class="fc" id="L407">        List&lt;LedgerEvaluation.AcceptedStatus&gt; ratchet = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L476">        List&lt;LedgerEvaluation.AttentionItem&gt; attention = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L477">        List&lt;LedgerEvaluation.AcceptedStatus&gt; accepted = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L478">        List&lt;LedgerEvaluation.AcceptedStatus&gt; ratchet = new ArrayList&lt;&gt;();</span>
 
-<span class="fc bfc" id="L409" title="All 2 branches covered.">        for (Map.Entry&lt;String, List&lt;Finding&gt;&gt; observed : warningsByKey.entrySet()) {</span>
-<span class="fc" id="L410">            AcceptedEntry entry = entriesByKey.remove(observed.getKey());</span>
-<span class="fc" id="L411">            long count = observed.getValue().size();</span>
-<span class="fc" id="L412">            List&lt;Finding&gt; observedFindings = observed.getValue();</span>
-<span class="fc bfc" id="L413" title="All 2 branches covered.">            if (entry == null) {</span>
-<span class="fc" id="L414">                attention.add(new LedgerEvaluation.AttentionItem(</span>
-<span class="fc" id="L415">                        observed.getKey(), count, null, observedFindings));</span>
-<span class="fc bfc" id="L416" title="All 2 branches covered.">            } else if (count &gt; entry.count()) {</span>
-<span class="fc" id="L417">                attention.add(new LedgerEvaluation.AttentionItem(</span>
-<span class="fc" id="L418">                        observed.getKey(), count, entry.count(), observedFindings));</span>
-<span class="fc bfc" id="L419" title="All 2 branches covered.">            } else if (count == entry.count()) {</span>
-<span class="fc" id="L420">                accepted.add(new LedgerEvaluation.AcceptedStatus(entry, count));</span>
+<span class="fc bfc" id="L480" title="All 2 branches covered.">        for (Map.Entry&lt;String, List&lt;Finding&gt;&gt; observed : warningsByKey.entrySet()) {</span>
+<span class="fc" id="L481">            AcceptedEntry entry = entriesByKey.remove(observed.getKey());</span>
+<span class="fc" id="L482">            long count = observed.getValue().size();</span>
+<span class="fc" id="L483">            List&lt;Finding&gt; observedFindings = observed.getValue();</span>
+<span class="fc bfc" id="L484" title="All 2 branches covered.">            if (entry == null) {</span>
+<span class="fc" id="L485">                attention.add(new LedgerEvaluation.AttentionItem(</span>
+<span class="fc" id="L486">                        observed.getKey(), count, null, observedFindings));</span>
+<span class="fc bfc" id="L487" title="All 2 branches covered.">            } else if (count &gt; entry.count()) {</span>
+<span class="fc" id="L488">                attention.add(new LedgerEvaluation.AttentionItem(</span>
+<span class="fc" id="L489">                        observed.getKey(), count, entry.count(), observedFindings));</span>
+<span class="fc bfc" id="L490" title="All 2 branches covered.">            } else if (count == entry.count()) {</span>
+<span class="fc" id="L491">                accepted.add(new LedgerEvaluation.AcceptedStatus(entry, count));</span>
             } else {
-<span class="fc" id="L422">                accepted.add(new LedgerEvaluation.AcceptedStatus(entry, count));</span>
-<span class="fc" id="L423">                ratchet.add(new LedgerEvaluation.AcceptedStatus(entry, count));</span>
+<span class="fc" id="L493">                accepted.add(new LedgerEvaluation.AcceptedStatus(entry, count));</span>
+<span class="fc" id="L494">                ratchet.add(new LedgerEvaluation.AcceptedStatus(entry, count));</span>
             }
-<span class="fc" id="L425">        }</span>
+<span class="fc" id="L496">        }</span>
 
-<span class="fc bfc" id="L427" title="All 2 branches covered.">        for (AcceptedEntry unobserved : entriesByKey.values()) {</span>
-<span class="fc" id="L428">            ratchet.add(new LedgerEvaluation.AcceptedStatus(unobserved, 0L));</span>
-<span class="fc" id="L429">        }</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">        for (AcceptedEntry unobserved : entriesByKey.values()) {</span>
+<span class="fc" id="L499">            ratchet.add(new LedgerEvaluation.AcceptedStatus(unobserved, 0L));</span>
+<span class="fc" id="L500">        }</span>
 
-<span class="fc" id="L431">        return new LedgerEvaluation(failures, attention, accepted, ratchet);</span>
+<span class="fc" id="L502">        return new LedgerEvaluation(failures, attention, accepted, ratchet);</span>
     }
 
     /**
@@ -443,31 +514,31 @@ public final class Ledger {
      * @return the gating attention items, in evaluation order
      */
     public List&lt;LedgerEvaluation.AttentionItem&gt; gatingAttention(LedgerEvaluation evaluation) {
-<span class="fc" id="L446">        Objects.requireNonNull(evaluation, &quot;evaluation&quot;);</span>
-<span class="fc" id="L447">        Map&lt;String, AcceptedEntry&gt; entriesByKey = new LinkedHashMap&lt;&gt;();</span>
-<span class="fc bfc" id="L448" title="All 2 branches covered.">        for (AcceptedEntry entry : entries) {</span>
-<span class="fc" id="L449">            entriesByKey.put(entry.key(), entry);</span>
-<span class="fc" id="L450">        }</span>
-<span class="fc" id="L451">        List&lt;LedgerEvaluation.AttentionItem&gt; gating = new ArrayList&lt;&gt;();</span>
-<span class="fc" id="L452">        Map&lt;String, MeasureEntry&gt; measuresByKey = new LinkedHashMap&lt;&gt;();</span>
-<span class="fc bfc" id="L453" title="All 2 branches covered.">        for (MeasureEntry measure : measures) {</span>
-<span class="fc" id="L454">            measuresByKey.put(measure.key(), measure);</span>
-<span class="fc" id="L455">        }</span>
-<span class="fc bfc" id="L456" title="All 2 branches covered.">        for (LedgerEvaluation.AttentionItem item : evaluation.attention()) {</span>
-<span class="fc" id="L457">            String measureKey = MeasureStatus.measureKey(item.key());</span>
-<span class="fc bfc" id="L458" title="All 2 branches covered.">            if (measureKey != null) {</span>
-<span class="fc" id="L459">                MeasureEntry bound = measuresByKey.get(measureKey);</span>
-<span class="pc bpc" id="L460" title="1 of 4 branches missed.">                if (bound == null || bound.entryMode() != LedgerMode.REPORT) {</span>
-<span class="fc" id="L461">                    gating.add(item);</span>
+<span class="fc" id="L517">        Objects.requireNonNull(evaluation, &quot;evaluation&quot;);</span>
+<span class="fc" id="L518">        Map&lt;String, AcceptedEntry&gt; entriesByKey = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L519" title="All 2 branches covered.">        for (AcceptedEntry entry : entries) {</span>
+<span class="fc" id="L520">            entriesByKey.put(entry.key(), entry);</span>
+<span class="fc" id="L521">        }</span>
+<span class="fc" id="L522">        List&lt;LedgerEvaluation.AttentionItem&gt; gating = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L523">        Map&lt;String, MeasureEntry&gt; measuresByKey = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L524" title="All 2 branches covered.">        for (MeasureEntry measure : measures) {</span>
+<span class="fc" id="L525">            measuresByKey.put(measure.key(), measure);</span>
+<span class="fc" id="L526">        }</span>
+<span class="fc bfc" id="L527" title="All 2 branches covered.">        for (LedgerEvaluation.AttentionItem item : evaluation.attention()) {</span>
+<span class="fc" id="L528">            String measureKey = MeasureStatus.measureKey(item.key());</span>
+<span class="fc bfc" id="L529" title="All 2 branches covered.">            if (measureKey != null) {</span>
+<span class="fc" id="L530">                MeasureEntry bound = measuresByKey.get(measureKey);</span>
+<span class="pc bpc" id="L531" title="1 of 4 branches missed.">                if (bound == null || bound.entryMode() != LedgerMode.REPORT) {</span>
+<span class="fc" id="L532">                    gating.add(item);</span>
                 }
                 continue;
             }
-<span class="fc" id="L465">            AcceptedEntry entry = entriesByKey.get(item.key());</span>
-<span class="pc bpc" id="L466" title="1 of 4 branches missed.">            if (entry == null || entry.entryMode() != LedgerMode.REPORT) {</span>
-<span class="fc" id="L467">                gating.add(item);</span>
+<span class="fc" id="L536">            AcceptedEntry entry = entriesByKey.get(item.key());</span>
+<span class="pc bpc" id="L537" title="1 of 4 branches missed.">            if (entry == null || entry.entryMode() != LedgerMode.REPORT) {</span>
+<span class="fc" id="L538">                gating.add(item);</span>
             }
-<span class="fc" id="L469">        }</span>
-<span class="fc" id="L470">        return gating;</span>
+<span class="fc" id="L540">        }</span>
+<span class="fc" id="L541">        return gating;</span>
     }
 
     /**
@@ -477,12 +548,12 @@ public final class Ledger {
      * @return one status per bound, in ledger order
      */
     public List&lt;MeasureStatus&gt; evaluateMeasures(Measures measures) {
-<span class="fc" id="L480">        Objects.requireNonNull(measures, &quot;measures&quot;);</span>
-<span class="fc" id="L481">        List&lt;MeasureStatus&gt; statuses = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L482" title="All 2 branches covered.">        for (MeasureEntry entry : this.measures) {</span>
-<span class="fc" id="L483">            statuses.add(new MeasureStatus(entry, measures.value(entry.key())));</span>
-<span class="fc" id="L484">        }</span>
-<span class="fc" id="L485">        return statuses;</span>
+<span class="fc" id="L551">        Objects.requireNonNull(measures, &quot;measures&quot;);</span>
+<span class="fc" id="L552">        List&lt;MeasureStatus&gt; statuses = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L553" title="All 2 branches covered.">        for (MeasureEntry entry : this.measures) {</span>
+<span class="fc" id="L554">            statuses.add(new MeasureStatus(entry, measures.value(entry.key())));</span>
+<span class="fc" id="L555">        }</span>
+<span class="fc" id="L556">        return statuses;</span>
     }
 
     /**
@@ -493,14 +564,14 @@ public final class Ledger {
      * @return one finding per violated bound, in status order
      */
     public static List&lt;Finding&gt; measureFindings(List&lt;MeasureStatus&gt; statuses) {
-<span class="fc" id="L496">        List&lt;Finding&gt; findings = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L497" title="All 2 branches covered.">        for (MeasureStatus status : statuses) {</span>
-<span class="fc" id="L498">            Finding finding = status.finding();</span>
-<span class="fc bfc" id="L499" title="All 2 branches covered.">            if (finding != null) {</span>
-<span class="fc" id="L500">                findings.add(finding);</span>
+<span class="fc" id="L567">        List&lt;Finding&gt; findings = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L568" title="All 2 branches covered.">        for (MeasureStatus status : statuses) {</span>
+<span class="fc" id="L569">            Finding finding = status.finding();</span>
+<span class="fc bfc" id="L570" title="All 2 branches covered.">            if (finding != null) {</span>
+<span class="fc" id="L571">                findings.add(finding);</span>
             }
-<span class="fc" id="L502">        }</span>
-<span class="fc" id="L503">        return findings;</span>
+<span class="fc" id="L573">        }</span>
+<span class="fc" id="L574">        return findings;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>
