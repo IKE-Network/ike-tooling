@@ -70,6 +70,16 @@ public final class ReceiptRenderer {
     }
 
     /**
+     * How one outstanding console entry fared in a session.
+     *
+     * @param entry the entry from the ledger
+     * @param lines how many counted warning lines it covered; zero means it
+     *              can be taken off the list
+     */
+    public record Outstanding(ConsoleOutstanding entry, int lines) {
+    }
+
+    /**
      * The console's warnings and errors, consolidated.
      *
      * @param captured       whether console output could be listened to at all
@@ -78,20 +88,42 @@ public final class ReceiptRenderer {
      * @param overflow       lines counted but not kept once the collector was full
      * @param moduleWarnings counted warning lines keyed by module artifact id
      * @param ignored        every ignore rule with what it ignored, in ledger order
+     * @param outstanding    every outstanding entry with what it covered, in ledger order
+     * @param newKinds       the counted warnings no outstanding entry covers: new
+     *                       kinds, which gate in {@code mode: gate}
      */
     public record Console(
             boolean captured,
             List<ConsoleMessages.Item> items,
             int overflow,
             Map<String, Integer> moduleWarnings,
-            List<Ignored> ignored) {
+            List<Ignored> ignored,
+            List<Outstanding> outstanding,
+            List<ConsoleMessages.Item> newKinds) {
+
+        /** The kind of a test class's skips, which the {@code tests.skipped} measure gates instead. */
+        private static final String TESTS_SKIPPED = "tests: skipped";
 
         /** A console that was listened to and stayed quiet. */
         public static final Console QUIET = new Console(true, List.of(), 0, Map.of(), List.of());
 
         /**
-         * Sorts collected messages into those that count and those the
-         * ledger's ignore rules set aside.
+         * A console read without outstanding entries, in which no warning is a new kind.
+         *
+         * @param captured       whether console output could be listened to at all
+         * @param items          one item per distinct message that counts
+         * @param overflow       lines counted but not kept once the collector was full
+         * @param moduleWarnings counted warning lines keyed by module artifact id
+         * @param ignored        every ignore rule with what it ignored
+         */
+        public Console(boolean captured, List<ConsoleMessages.Item> items, int overflow,
+                       Map<String, Integer> moduleWarnings, List<Ignored> ignored) {
+            this(captured, items, overflow, moduleWarnings, ignored, List.of(), List.of());
+        }
+
+        /**
+         * Sorts collected messages as {@link #of(boolean, List, int, List, List)} does, with no
+         * outstanding entries: every counted warning is then a new kind.
          *
          * @param captured whether console output could be listened to at all
          * @param all      every distinct message the session printed
@@ -101,7 +133,25 @@ public final class ReceiptRenderer {
          */
         public static Console of(
                 boolean captured, List<ConsoleMessages.Item> all, int overflow, List<ConsoleIgnore> rules) {
+            return of(captured, all, overflow, rules, List.of());
+        }
+
+        /**
+         * Sorts collected messages into those that count and those the
+         * ledger's ignore rules set aside.
+         *
+         * @param captured whether console output could be listened to at all
+         * @param all      every distinct message the session printed
+         * @param overflow    lines counted but not kept once the collector was full
+         * @param rules       the ledger's console ignore rules
+         * @param outstanding the ledger's outstanding console entries
+         * @return the console as the receipt presents it
+         */
+        public static Console of(boolean captured, List<ConsoleMessages.Item> all, int overflow,
+                                 List<ConsoleIgnore> rules, List<ConsoleOutstanding> outstanding) {
             int[] ignoredLines = new int[rules.size()];
+            int[] outstandingLines = new int[outstanding.size()];
+            List<ConsoleMessages.Item> newKinds = new java.util.ArrayList<>();
             List<ConsoleMessages.Item> counted = new java.util.ArrayList<>();
             Map<String, Integer> moduleWarnings = new LinkedHashMap<>();
             for (ConsoleMessages.Item item : all) {
@@ -116,13 +166,55 @@ public final class ReceiptRenderer {
                 counted.add(item);
                 if (item.level() == ConsoleMessages.Level.WARNING) {
                     item.modules().forEach((module, lines) -> moduleWarnings.merge(module, lines, Integer::sum));
+                    int entry = 0;
+                    while (entry < outstanding.size() && !outstanding.get(entry).covers(item)) {
+                        entry++;
+                    }
+                    if (entry < outstanding.size()) {
+                        outstandingLines[entry] += item.count();
+                    } else if (!TESTS_SKIPPED.equals(item.kind())) {
+                        newKinds.add(item);
+                    }
                 }
             }
             List<Ignored> ignored = new java.util.ArrayList<>();
             for (int rule = 0; rule < rules.size(); rule++) {
                 ignored.add(new Ignored(rules.get(rule), ignoredLines[rule]));
             }
-            return new Console(captured, List.copyOf(counted), overflow, moduleWarnings, List.copyOf(ignored));
+            List<Outstanding> covered = new java.util.ArrayList<>();
+            for (int entry = 0; entry < outstanding.size(); entry++) {
+                covered.add(new Outstanding(outstanding.get(entry), outstandingLines[entry]));
+            }
+            return new Console(captured, List.copyOf(counted), overflow, moduleWarnings, List.copyOf(ignored),
+                    List.copyOf(covered), List.copyOf(newKinds));
+        }
+
+        /**
+         * The new kinds as findings, for the ledger to evaluate: each is keyed by its kind and a digest of
+         * its text, so it is the same finding in every session that prints it, and it gates in
+         * {@code mode: gate} like any finding the ledger has no entry for.
+         *
+         * @return one finding per new kind
+         */
+        public List<Finding> newKindFindings() {
+            List<Finding> findings = new java.util.ArrayList<>();
+            for (ConsoleMessages.Item item : newKinds) {
+                String kind = item.kind().isEmpty() ? "message" : item.kind().replaceAll("[^A-Za-z0-9.-]+", "-");
+                findings.add(new Finding(FindingCategory.CONSOLE, Severity.WARNING,
+                        "console/" + kind + "/" + digest(item.message()),
+                        item.count() + "× " + item.message()));
+            }
+            return findings;
+        }
+
+        private static String digest(String message) {
+            try {
+                byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(message.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                return java.util.HexFormat.of().formatHex(hash, 0, 4);
+            } catch (java.security.NoSuchAlgorithmException impossible) {
+                throw new IllegalStateException(impossible);
+            }
         }
 
         private int lines(ConsoleMessages.Level level) {
@@ -464,7 +556,7 @@ public final class ReceiptRenderer {
             out.append("sink the extension listens on.\n\n");
             return;
         }
-        if (console.items().isEmpty() && console.ignored().isEmpty()) {
+        if (console.items().isEmpty() && console.ignored().isEmpty() && console.outstanding().isEmpty()) {
             return;
         }
         out.append("## ").append(console.items().isEmpty() ? BLUE : YELLOW).append(" CONSOLE\n\n");
@@ -486,11 +578,29 @@ public final class ReceiptRenderer {
             }
             out.append('\n');
         }
-        if (console.lines(ConsoleMessages.Level.WARNING) > 0) {
-            out.append("To stop counting a warning, add text it contains to `")
-                    .append(ReportSession.LEDGER_RELATIVE_PATH).append("`:\n\n");
-            out.append("```yaml\nconsole:\n  ignore:\n    - match: \"text from the warning\"\n");
-            out.append("      reason: why it does not matter\n```\n\n");
+        if (!console.outstanding().isEmpty()) {
+            out.append("Outstanding in `").append(ReportSession.LEDGER_RELATIVE_PATH)
+                    .append("` — counted, each to be removed by its issue:\n\n");
+            for (Outstanding outstanding : console.outstanding()) {
+                out.append("- ").append(outstanding.lines() == 0 ? BLUE : YELLOW).append(" **").append(outstanding.lines())
+                        .append("×** `").append(outstanding.entry().match().replace('`', '\'')).append("` — ")
+                        .append(outstanding.entry().issue());
+                if (outstanding.lines() == 0) {
+                    out.append(" — not seen this session; take it off the list");
+                } else if (!outstanding.entry().reason().isBlank()) {
+                    out.append(" — ").append(outstanding.entry().reason());
+                }
+                out.append('\n');
+            }
+            out.append('\n');
+        }
+        if (!console.newKinds().isEmpty()) {
+            out.append("A warning of a kind on neither list is new, and gates in `mode: gate`. To list one,\n")
+                    .append("add text it contains to `").append(ReportSession.LEDGER_RELATIVE_PATH).append("`:\n\n");
+            out.append("```yaml\nconsole:\n  ignore:          # only what cannot reasonably be removed\n");
+            out.append("    - match: \"text from the warning\"\n      reason: why it cannot be removed\n");
+            out.append("  outstanding:     # what is to be removed\n");
+            out.append("    - match: \"text from the warning\"\n      issue: IKE-Network/ike-issues#N\n```\n\n");
         }
     }
 
@@ -498,7 +608,11 @@ public final class ReceiptRenderer {
         int lines = console.items().stream().mapToInt(ConsoleMessages.Item::count).sum();
         out.append(lines).append(" warning and error line(s) folded into ")
                 .append(console.items().size())
-                .append(" distinct message(s). Reported for the reader; never gated.\n\n");
+                .append(" distinct message(s)");
+        if (!console.newKinds().isEmpty()) {
+            out.append(", ").append(console.newKinds().size()).append(" of them warnings of a new kind");
+        }
+        out.append(". A warning on neither console list is a new kind, and gates in `mode: gate`.\n\n");
         List<ConsoleMessages.Item> standalone = new java.util.ArrayList<>();
         Map<String, List<ConsoleMessages.Item>> kinds = new LinkedHashMap<>();
         for (ConsoleMessages.Item item : console.items()) {
@@ -1018,6 +1132,12 @@ public final class ReceiptRenderer {
             out.append("on it. Either bring the measure back — fewer warnings, fewer skips, more\n");
             out.append("coverage — or move the bound in `").append(ReportSession.LEDGER_RELATIVE_PATH)
                     .append("` with a reason.\nBounds only tighten mechanically, so loosening one is always a hand edit.\n\n");
+        }
+        if (categories.contains(FindingCategory.CONSOLE)) {
+            out.append("Console findings are warnings of a kind on neither of the ledger's console\n");
+            out.append("lists. Remove the cause; or, when it cannot reasonably be removed, add text\n");
+            out.append("it contains to `console: ignore:` in `").append(ReportSession.LEDGER_RELATIVE_PATH)
+                    .append("` with the reason;\nor list it under `console: outstanding:` with the issue that will remove it.\n\n");
         }
         if (categories.contains(FindingCategory.EXECUTION)) {
             out.append("Execution findings are build-breaking and are never absorbed by the\n");

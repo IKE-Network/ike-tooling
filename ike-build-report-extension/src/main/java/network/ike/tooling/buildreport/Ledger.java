@@ -29,9 +29,13 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  *     reason: accepted by design — see IKE-WORKSPACE.md
  *     since: 2026-08-10
  * console:
- *   ignore:               # console warnings that should not count
+ *   ignore:               # console warnings that cannot reasonably be removed; they do not count
  *     - match: "Using incubator modules: jdk.incubator.vector"
  *       reason: JVM notice, printed once per forked test JVM
+ *   outstanding:          # warnings to remove, each with its issue; they count, and gate nothing
+ *     - match: "Mockito is currently self-attaching"
+ *       issue: IKE-Network/ike-issues#N
+ *       reason: load Mockito as a -javaagent
  * measures:               # bounds on the session's measures (ike-issues#1207)
  *   - key: warnings.compiler.deprecation
  *     at-most: 415        # may not rise above; at-least is a floor
@@ -53,6 +57,7 @@ public final class Ledger {
     private final LedgerMode mode;
     private final List<AcceptedEntry> entries;
     private final List<ConsoleIgnore> consoleIgnores;
+    private final List<ConsoleOutstanding> consoleOutstanding;
     private final List<MeasureEntry> measures;
     private final List<SizeEntry> sizes;
 
@@ -60,11 +65,13 @@ public final class Ledger {
             LedgerMode mode,
             List<AcceptedEntry> entries,
             List<ConsoleIgnore> consoleIgnores,
+            List<ConsoleOutstanding> consoleOutstanding,
             List<MeasureEntry> measures,
             List<SizeEntry> sizes) {
         this.mode = mode;
         this.entries = List.copyOf(entries);
         this.consoleIgnores = List.copyOf(consoleIgnores);
+        this.consoleOutstanding = List.copyOf(consoleOutstanding);
         this.measures = List.copyOf(measures);
         this.sizes = List.copyOf(sizes);
     }
@@ -97,12 +104,23 @@ public final class Ledger {
     }
 
     /**
+     * Returns the console warnings this project means to remove, each with
+     * the issue that will remove it. A counted warning on neither this list
+     * nor the ignore list is a new kind, which gates in {@code mode: gate}.
+     *
+     * @return the outstanding entries in declaration order
+     */
+    public List<ConsoleOutstanding> consoleOutstanding() {
+        return consoleOutstanding;
+    }
+
+    /**
      * Creates the ledger used when no ledger file exists.
      *
      * @return an empty ledger in {@link LedgerMode#REPORT} mode
      */
     public static Ledger empty() {
-        return new Ledger(LedgerMode.REPORT, List.of(), List.of(), List.of(), List.of());
+        return new Ledger(LedgerMode.REPORT, List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     /**
@@ -145,8 +163,29 @@ public final class Ledger {
             List<ConsoleIgnore> consoleIgnores,
             List<MeasureEntry> measures,
             List<SizeEntry> sizes) {
+        return of(mode, entries, consoleIgnores, List.of(), measures, sizes);
+    }
+
+    /**
+     * Creates a ledger from every part, the outstanding console warnings included.
+     *
+     * @param mode               the enforcement posture
+     * @param entries            the accepted entries in declaration order
+     * @param consoleIgnores     the console ignore rules in declaration order
+     * @param consoleOutstanding the console warnings to remove, in declaration order
+     * @param measures           the bounds on the session's measures
+     * @param sizes              the files and trees to size
+     * @return the ledger
+     */
+    public static Ledger of(
+            LedgerMode mode,
+            List<AcceptedEntry> entries,
+            List<ConsoleIgnore> consoleIgnores,
+            List<ConsoleOutstanding> consoleOutstanding,
+            List<MeasureEntry> measures,
+            List<SizeEntry> sizes) {
         Objects.requireNonNull(mode, "mode");
-        return new Ledger(mode, entries, consoleIgnores, measures, sizes);
+        return new Ledger(mode, entries, consoleIgnores, consoleOutstanding, measures, sizes);
     }
 
     /**
@@ -176,6 +215,7 @@ public final class Ledger {
             LedgerMode mode = parseMode(map.get("mode"));
             List<AcceptedEntry> entries = parseEntries(map.get("accepted"));
             return new Ledger(mode, entries, parseConsoleIgnores(map.get("console")),
+                    parseConsoleOutstanding(map.get("console")),
                     parseMeasures(map.get("measures")), parseSizes(map.get("sizes")));
         }
     }
@@ -288,6 +328,37 @@ public final class Ledger {
                     String.valueOf(match), reason == null ? "" : String.valueOf(reason).strip()));
         }
         return rules;
+    }
+
+    private static List<ConsoleOutstanding> parseConsoleOutstanding(Object console) {
+        if (!(console instanceof Map)) {
+            return List.of();                                    // the ignore list's parse reports a wrong shape
+        }
+        Object value = ((Map<?, ?>) console).get("outstanding");
+        if (value == null) {
+            return List.of();
+        }
+        if (!(value instanceof List)) {
+            throw new IllegalArgumentException(
+                    "console outstanding must be a list, was: " + value.getClass().getSimpleName());
+        }
+        List<ConsoleOutstanding> entries = new ArrayList<>();
+        for (Object item : (List<?>) value) {
+            if (!(item instanceof Map)) {
+                throw new IllegalArgumentException(
+                        "an outstanding console entry must be a mapping with match and issue: " + item);
+            }
+            Map<?, ?> entry = (Map<?, ?>) item;
+            Object match = entry.get("match");
+            Object issue = entry.get("issue");
+            Object reason = entry.get("reason");
+            if (match == null || String.valueOf(match).isBlank()) {
+                throw new IllegalArgumentException("outstanding console entry is missing its match text: " + item);
+            }
+            entries.add(new ConsoleOutstanding(String.valueOf(match), issue == null ? null : String.valueOf(issue).strip(),
+                    reason == null ? "" : String.valueOf(reason).strip()));
+        }
+        return entries;
     }
 
     private static LedgerMode parseMode(Object value) {

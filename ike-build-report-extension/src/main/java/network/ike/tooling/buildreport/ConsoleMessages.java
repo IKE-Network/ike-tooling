@@ -20,10 +20,16 @@ import java.util.regex.Pattern;
  * buries the few warnings that are different. Folding them is the whole
  * point of this collector.</p>
  *
- * <p>These messages are deliberately <em>not</em> {@link Finding}s.
- * Findings carry stable keys derived from structured events and are
- * what the ledger gates on; console text is prose that changes with
- * plugin versions, so it is reported and never gated.</p>
+ * <p>A message is known by its level, its kind and its text, with what
+ * changes from run to run taken out: the time and process a line was
+ * logged by, the home folder, a stack trace's frames. These messages are
+ * not {@link Finding}s with keys of their own. The ledger's console lists
+ * name them by a piece of their text: {@code ignore} for a warning that
+ * cannot reasonably be removed, {@code outstanding} for one to remove,
+ * with its issue. In {@code mode: gate} a counted warning on neither list
+ * is a new kind and fails the build ({@link ReceiptRenderer.Console#newKinds}).
+ * Console text is prose that can change with a plugin's version; such a
+ * change shows as a new kind, for a person to remove or list.</p>
  */
 public final class ConsoleMessages {
 
@@ -120,6 +126,35 @@ public final class ConsoleMessages {
     /** This extension's own log lines, which describe the receipt itself. */
     private static final String OWN_PREFIX = "ike-build-report";
 
+    /*
+     * A forked JVM's stderr arrives one line at a time, so one event can be
+     * many messages, and a line can carry what differs on every run:
+     *
+     *   [stderr] Exception in thread "x" java.io.UncheckedIOException: …
+     *   [stderr] 	at org.eclipse.jgit.transport.PackParser.fill(PackParser.java:1248)
+     *   [stderr] Caused by: java.io.EOFException: Packfile is truncated.
+     *   [stderr] 	... 2 more
+     *   [stderr] Nov 26, 2026 2:50:28 PM org.apache.lucene.internal.vectorization.VectorizationProvider lookup
+     *   [stderr] WARNING: You are running with unsupported Java 27. …
+     *   [stderr] 2026-11-26 14:56:07.709 java[23842:35584178] CVDisplayLinkStart error: -6661
+     *
+     * A stack trace is the line that begins it: its frames, causes and
+     * elisions are part of that message and are not counted again. The
+     * header line java.util.logging prints above its message, a date and a
+     * source, is part of the message on the line after it. A line macOS
+     * logged keeps its text without the time and the process it names.
+     */
+    private static final String STDERR = "[stderr] ";
+    private static final Pattern STACK_CONTINUATION = Pattern.compile(
+            "^\\s*(?:at [\\w$./<>-]+\\(.*\\)|\\.\\.\\. \\d+ (?:more|common frames omitted)|Caused by: .*|Suppressed: .*)$");
+    private static final Pattern JUL_HEADER = Pattern.compile(
+            "^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \\d{1,2}, \\d{4},? \\d{1,2}:\\d{2}:\\d{2}\\s?[AP]M [\\w$.]+(?: [\\w$<>]+)?$");
+    private static final Pattern MACOS_LOG_PREFIX = Pattern.compile(
+            "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d+ [^\\[\\s]+\\[\\d+:\\d+] ");
+
+    /** The home folder, written as {@code ~} so a warning reads the same for every account. */
+    private static final String HOME = System.getProperty("user.home", "");
+
     private static final class State {
         private int count;
         private final Map<String, Integer> modules = new LinkedHashMap<>();
@@ -175,6 +210,14 @@ public final class ConsoleMessages {
         if (root != null && !root.isEmpty()) {
             message = message.replace(root + "/", "").replace(root, ".");
         }
+        message = withoutHome(message, HOME);
+        if (message.startsWith(STDERR)) {
+            String body = message.substring(STDERR.length());
+            if (STACK_CONTINUATION.matcher(body).matches() || JUL_HEADER.matcher(body).matches()) {
+                return;                                          // part of the message it belongs to
+            }
+            message = STDERR + MACOS_LOG_PREFIX.matcher(body).replaceFirst("");
+        }
         if (message.length() > MAX_MESSAGE_LENGTH) {
             message = message.substring(0, MAX_MESSAGE_LENGTH) + "…";
         }
@@ -210,6 +253,14 @@ public final class ConsoleMessages {
             }
         }
         record(new Key(level, kind, message), context, file);
+    }
+
+    /** Writes the home folder as {@code ~}; a home of {@code /} or none leaves the message as it is. */
+    static String withoutHome(String message, String home) {
+        if (home == null || home.length() < 2) {
+            return message;
+        }
+        return message.replace(home + "/", "~/");
     }
 
     /**

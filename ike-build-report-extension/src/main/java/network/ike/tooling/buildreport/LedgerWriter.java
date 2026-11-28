@@ -91,20 +91,37 @@ public final class LedgerWriter {
                 out.append("    path: ").append(quote(size.path())).append('\n');
             }
         }
+        if (!ledger.consoleIgnores().isEmpty() || !ledger.consoleOutstanding().isEmpty()) {
+            out.append("console:\n");
+        }
         if (!ledger.consoleIgnores().isEmpty()) {
-            out.append("# Console warnings matching these texts are shown but not counted.\n");
-            out.append("console:\n  ignore:\n");
+            out.append("  # Console warnings that cannot reasonably be removed: shown, never counted.\n");
+            out.append("  ignore:\n");
             for (ConsoleIgnore rule : ledger.consoleIgnores()) {
                 out.append("    - match: ").append(quote(rule.match())).append('\n');
-                if (!rule.reason().isBlank()) {
-                    out.append("      reason: >\n");
-                    for (String line : foldReason(rule.reason())) {
-                        out.append("        ").append(line).append('\n');
-                    }
-                }
+                appendReason(out, rule.reason());
+            }
+        }
+        if (!ledger.consoleOutstanding().isEmpty()) {
+            out.append("  # Console warnings still to remove, each with its issue: counted, never gated.\n");
+            out.append("  # The list only shrinks; a warning on neither list fails the gate.\n");
+            out.append("  outstanding:\n");
+            for (ConsoleOutstanding entry : ledger.consoleOutstanding()) {
+                out.append("    - match: ").append(quote(entry.match())).append('\n');
+                out.append("      issue: ").append(entry.issue()).append('\n');
+                appendReason(out, entry.reason());
             }
         }
         return out.toString();
+    }
+
+    private static void appendReason(StringBuilder out, String reason) {
+        if (!reason.isBlank()) {
+            out.append("      reason: >\n");
+            for (String line : foldReason(reason)) {
+                out.append("        ").append(line).append('\n');
+            }
+        }
     }
 
     /** Double-quotes match text, which is console prose and may hold any YAML indicator. */

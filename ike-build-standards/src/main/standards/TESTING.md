@@ -136,3 +136,32 @@ bound a measure with `at-most` or `at-least`, and
 `ike:build-report-ratchet-publish` tightens the bound as the figure
 improves. Tag such tests `performance`, so the default build leaves
 them out and the nightly build runs them.
+
+## Console warnings from tests
+
+Whatever a test writes to stderr, and whatever the JVM it runs in
+prints there, reaches the build report as a console warning. The
+report knows each warning by its text, with the home folder, the
+time, the process and a stack trace's frames taken out. A warning of
+a kind on neither of the ledger's two console lists fails the gate in
+`mode: gate`:
+
+- `console: ignore:` is for a warning that cannot reasonably be
+  removed, such as the JVM's notice about an incubating module. Each
+  entry says why. Its lines count nowhere.
+- `console: outstanding:` is for a warning that can be removed and
+  has not been yet. Each entry names the issue that will remove it.
+  Its lines still count. The list only shrinks: the receipt names an
+  entry that matched nothing, so it can be taken out.
+
+So a new test leaves stderr as it found it. Two ways that work:
+
+- **A failure on a thread the test does not own**, such as a library's
+  worker thread that a cancelled operation leaves to fail, is caught
+  with a default uncaught-exception handler for that thread's name,
+  held only while the test runs, and asserted as the failure the test
+  expects.
+- **JavaFX** runs under Monocle's headless platform, selected before
+  `Platform.startup`. The native macOS toolkit starts a display link
+  as its timer class loads, and on a build agent whose display is
+  asleep every such JVM prints four `CVDisplayLink` errors.

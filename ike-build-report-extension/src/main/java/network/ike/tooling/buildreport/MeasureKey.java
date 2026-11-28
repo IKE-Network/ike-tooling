@@ -42,6 +42,12 @@ public enum MeasureKey {
     /** Warning lines of no recognized kind. */
     WARNINGS_OTHER("warnings.other"),
 
+    /** Distinct console warnings of a kind on neither of the ledger's console lists. */
+    WARNINGS_KINDS_NEW("warnings.kinds.new"),
+
+    /** Console warning lines covered by the ledger's outstanding list: what is still to be removed. */
+    WARNINGS_OUTSTANDING("warnings.outstanding"),
+
     /** Counted error lines on the console. */
     ERRORS_CONSOLE("errors.console"),
 

@@ -20,5 +20,11 @@ public enum FindingCategory {
     MODEL,
 
     /** A measure of the session outside a bound the ledger places on it. */
-    MEASURE
+    MEASURE,
+
+    /**
+     * A console warning of a kind on neither of the ledger's console lists:
+     * not ignored as unavoidable, and not outstanding with an issue.
+     */
+    CONSOLE
 }

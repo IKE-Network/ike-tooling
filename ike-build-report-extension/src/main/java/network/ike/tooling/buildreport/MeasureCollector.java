@@ -175,6 +175,9 @@ public final class MeasureCollector {
             values.put(kind.key(), (double) byKind.get(kind));
         }
         values.put(MeasureKey.ERRORS_CONSOLE.key(), (double) errors);
+        values.put(MeasureKey.WARNINGS_KINDS_NEW.key(), (double) console.newKinds().size());
+        values.put(MeasureKey.WARNINGS_OUTSTANDING.key(),
+                (double) console.outstanding().stream().mapToInt(ReceiptRenderer.Outstanding::lines).sum());
     }
 
     /**

@@ -105,7 +105,7 @@ public final class ReportSession {
 
     private static volatile Thread heartbeat;
     private static long lastLiveNanos;
-    private static List<ConsoleIgnore> liveIgnores;
+    private static Ledger liveLedger;
     private static volatile Path localRepository;
     private static volatile GateVerdict verdict;
 
@@ -125,7 +125,7 @@ public final class ReportSession {
         CONSOLE.reset();
         consoleTapped = false;
         lastLiveNanos = 0L;
-        liveIgnores = null;
+        liveLedger = null;
         stopHeartbeat();
         executionRoot = null;
         localRepository = null;
@@ -255,13 +255,13 @@ public final class ReportSession {
         }
         lastLiveNanos = now;
         try {
-            if (liveIgnores == null) {
-                liveIgnores = loadIgnores(root);
+            if (liveLedger == null) {
+                liveLedger = loadLedger(root);
             }
             String receipt = ReceiptRenderer.renderLive(
                     toolVersion(), ZonedDateTime.now(), ACTIVITY.snapshot(),
                     ReceiptRenderer.Console.of(consoleTapped, CONSOLE.snapshot(),
-                            CONSOLE.overflow(), liveIgnores));
+                            CONSOLE.overflow(), liveLedger.consoleIgnores(), liveLedger.consoleOutstanding()));
             Files.writeString(root.resolve(RECEIPT_FILE_NAME), receipt, StandardCharsets.UTF_8);
         } catch (Exception e) {
             // A missed live update costs nothing; the final receipt follows.
@@ -311,11 +311,11 @@ public final class ReportSession {
         }
     }
 
-    private static List<ConsoleIgnore> loadIgnores(Path root) {
+    private static Ledger loadLedger(Path root) {
         try {
-            return Ledger.load(root.resolve(LEDGER_RELATIVE_PATH)).consoleIgnores();
+            return Ledger.load(root.resolve(LEDGER_RELATIVE_PATH));
         } catch (IOException | IllegalArgumentException e) {
-            return List.of();
+            return Ledger.empty();
         }
     }
 
@@ -366,11 +366,13 @@ public final class ReportSession {
 
         // Measures next: a violated bound is a finding like any other and
         // is evaluated with the rest (ike-issues#1207).
-        ReceiptRenderer.Console console = ReceiptRenderer.Console.of(
-                consoleTapped, CONSOLE.snapshot(), CONSOLE.overflow(), ledger.consoleIgnores());
+        ReceiptRenderer.Console console = ReceiptRenderer.Console.of(consoleTapped, CONSOLE.snapshot(),
+                CONSOLE.overflow(), ledger.consoleIgnores(), ledger.consoleOutstanding());
         BuildActivity.Overview overview = ACTIVITY.snapshot();
         MeasureReport measureReport = measure(root, overview, console, ledger);
         snapshot.addAll(Ledger.measureFindings(measureReport.statuses()));
+        // A console warning on neither of the ledger's lists is a new kind: a finding, evaluated with the rest.
+        snapshot.addAll(console.newKindFindings());
 
         LedgerEvaluation evaluation = ledger.evaluate(snapshot);
         List<LedgerEvaluation.AttentionItem> gating = ledger.gatingAttention(evaluation);
