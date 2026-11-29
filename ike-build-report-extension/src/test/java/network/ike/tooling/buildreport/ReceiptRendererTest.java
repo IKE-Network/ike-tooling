@@ -166,6 +166,25 @@ class ReceiptRendererTest {
     }
 
     @Test
+    void aLiveReceiptAdvisesTakingNothingOffAListItHasNotHeardTheRestOfTheBuildFor() {
+        ReceiptRenderer.Console console = ReceiptRenderer.Console.of(true, List.of(), 0,
+                List.of(new ConsoleIgnore("Using incubator modules", "JVM notice")),
+                List.of(new ConsoleOutstanding("Mockito is currently self-attaching", "IKE-Network/ike-issues#7", "")));
+        BuildActivity.Overview overview = new BuildActivity.Overview(
+                List.of("verify"), List.of(), "", "27", 1, java.time.Duration.ofSeconds(5),
+                List.of(new BuildActivity.Module("alpha", BuildActivity.ModuleResult.BUILDING,
+                        java.time.Duration.ofSeconds(5), "maven-compiler-plugin:compile")),
+                List.of());
+
+        String receipt = ReceiptRenderer.renderLive("262-SNAPSHOT", STAMP, overview, console);
+
+        assertThat(receipt).contains("- 🔵 **0×** `Using incubator modules` — not seen yet\n");
+        assertThat(receipt).contains(
+                "- 🔵 **0×** `Mockito is currently self-attaching` — IKE-Network/ike-issues#7 — not seen yet\n");
+        assertThat(receipt).doesNotContain("take it off the list").doesNotContain("may no longer be needed");
+    }
+
+    @Test
     void aFailedBuildNamesTheModulesItDidNotReach() {
         BuildActivity.Overview overview = new BuildActivity.Overview(
                 List.of("verify"), List.of(), "", "27", 4, java.time.Duration.ofSeconds(9),

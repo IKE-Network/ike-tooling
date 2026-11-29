@@ -74,9 +74,50 @@ public final class ReceiptRenderer {
      *
      * @param entry the entry from the ledger
      * @param lines how many counted warning lines it covered; zero means it
-     *              can be taken off the list
+     *              was not seen, which takes it off the list only when the
+     *              session heard everything that prints it
      */
     public record Outstanding(ConsoleOutstanding entry, int lines) {
+    }
+
+    /**
+     * The test output a session wrote to files instead of the console.
+     *
+     * <p>Under {@code redirectTestOutputToFile} — set as
+     * {@code -Dmaven.test.redirectTestOutputToFile=true} or in a POM —
+     * surefire and failsafe write what a forked test JVM prints to
+     * {@code <class>-output.txt} in their report folder. Its stderr then
+     * never reaches the console this extension listens to: a warning
+     * printed only there is neither counted nor seen, though it is still
+     * printed. The files are found, not inferred from the setting, so a
+     * session whose tests printed nothing has nothing unheard.</p>
+     *
+     * @param files   how many {@code *-output.txt} files the session wrote
+     * @param modules the modules that wrote them, in reactor order
+     */
+    public record TestOutputFiles(int files, List<String> modules) {
+
+        /** No test output went to files: whatever the tests printed reached the console. */
+        public static final TestOutputFiles NONE = new TestOutputFiles(0, List.of());
+
+        /**
+         * Copies the module list.
+         *
+         * @param files   how many {@code *-output.txt} files the session wrote
+         * @param modules the modules that wrote them
+         */
+        public TestOutputFiles {
+            modules = List.copyOf(modules);
+        }
+
+        /**
+         * Says whether some test output went to files and so was not heard.
+         *
+         * @return true when the session wrote at least one output file
+         */
+        public boolean any() {
+            return files > 0;
+        }
     }
 
     /**
@@ -91,6 +132,8 @@ public final class ReceiptRenderer {
      * @param outstanding    every outstanding entry with what it covered, in ledger order
      * @param newKinds       the counted warnings no outstanding entry covers: new
      *                       kinds, which gate in {@code mode: gate}
+     * @param testOutputFiles the test output the session wrote to files, which
+     *                       the console therefore did not hear
      */
     public record Console(
             boolean captured,
@@ -99,7 +142,8 @@ public final class ReceiptRenderer {
             Map<String, Integer> moduleWarnings,
             List<Ignored> ignored,
             List<Outstanding> outstanding,
-            List<ConsoleMessages.Item> newKinds) {
+            List<ConsoleMessages.Item> newKinds,
+            TestOutputFiles testOutputFiles) {
 
         /** The kind of a test class's skips, which the {@code tests.skipped} measure gates instead. */
         private static final String TESTS_SKIPPED = "tests: skipped";
@@ -118,7 +162,19 @@ public final class ReceiptRenderer {
          */
         public Console(boolean captured, List<ConsoleMessages.Item> items, int overflow,
                        Map<String, Integer> moduleWarnings, List<Ignored> ignored) {
-            this(captured, items, overflow, moduleWarnings, ignored, List.of(), List.of());
+            this(captured, items, overflow, moduleWarnings, ignored, List.of(), List.of(), TestOutputFiles.NONE);
+        }
+
+        /**
+         * This console, with the test output the session wrote to files
+         * instead of printing it.
+         *
+         * @param files the session's test output files
+         * @return the same console, saying what it did not hear
+         */
+        public Console withTestOutputFiles(TestOutputFiles files) {
+            return new Console(captured, items, overflow, moduleWarnings, ignored, outstanding, newKinds,
+                    Objects.requireNonNull(files, "files"));
         }
 
         /**
@@ -186,7 +242,7 @@ public final class ReceiptRenderer {
                 covered.add(new Outstanding(outstanding.get(entry), outstandingLines[entry]));
             }
             return new Console(captured, List.copyOf(counted), overflow, moduleWarnings, List.copyOf(ignored),
-                    List.copyOf(covered), List.copyOf(newKinds));
+                    List.copyOf(covered), List.copyOf(newKinds), TestOutputFiles.NONE);
         }
 
         /**
@@ -326,7 +382,7 @@ public final class ReceiptRenderer {
         renderAttention(out, evaluation.attention());
         renderAccepted(out, evaluation.accepted());
         renderRatchet(out, evaluation.ratchet());
-        renderConsole(out, console);
+        renderConsole(out, console, false);
         renderSummary(out, evaluation, console);
         renderRemediation(out, evaluation);
         return out.toString();
@@ -355,7 +411,7 @@ public final class ReceiptRenderer {
                 .append(" · ike-build-report-extension ").append(toolVersion)
                 .append(" · live_\n\n");
         renderBuild(out, overview, false, console.moduleWarnings(), CLOCK.format(timestamp));
-        renderConsole(out, console);
+        renderConsole(out, console, true);
         out.append("_Updated as the build runs; findings and the gate verdict are added when it\n");
         out.append("ends. A receipt still RUNNING long after the time above was left by a build\n");
         out.append("that was killed._\n");
@@ -548,18 +604,25 @@ public final class ReceiptRenderer {
     /**
      * Renders the console's warnings and errors, one line per distinct
      * message with its count and where it came from.
+     *
+     * @param live true for the receipt of a build still running, which has
+     *             not yet heard what the rest of the build will print
      */
-    private static void renderConsole(StringBuilder out, Console console) {
+    private static void renderConsole(StringBuilder out, Console console, boolean live) {
         if (!console.captured()) {
             out.append("## ").append(YELLOW).append(" CONSOLE\n\n");
             out.append("Console warnings were not captured — this Maven does not expose the log\n");
             out.append("sink the extension listens on.\n\n");
             return;
         }
-        if (console.items().isEmpty() && console.ignored().isEmpty() && console.outstanding().isEmpty()) {
+        boolean unheard = console.testOutputFiles().any();
+        if (console.items().isEmpty() && console.ignored().isEmpty() && console.outstanding().isEmpty() && !unheard) {
             return;
         }
         out.append("## ").append(console.items().isEmpty() ? BLUE : YELLOW).append(" CONSOLE\n\n");
+        if (unheard) {
+            renderTestOutputFiles(out, console.testOutputFiles());
+        }
         if (!console.items().isEmpty()) {
             renderConsoleItems(out, console);
         }
@@ -570,7 +633,7 @@ public final class ReceiptRenderer {
                 out.append("- ").append(BLUE).append(" **").append(ignored.lines()).append("×** `")
                         .append(ignored.rule().match().replace('`', '\'')).append('`');
                 if (ignored.lines() == 0) {
-                    out.append(" — not seen this session; the rule may no longer be needed");
+                    out.append(notSeen(console, live, "the rule may no longer be needed"));
                 } else if (!ignored.rule().reason().isBlank()) {
                     out.append(" — ").append(ignored.rule().reason());
                 }
@@ -586,7 +649,7 @@ public final class ReceiptRenderer {
                         .append("×** `").append(outstanding.entry().match().replace('`', '\'')).append("` — ")
                         .append(outstanding.entry().issue());
                 if (outstanding.lines() == 0) {
-                    out.append(" — not seen this session; take it off the list");
+                    out.append(notSeen(console, live, "take it off the list"));
                 } else if (!outstanding.entry().reason().isBlank()) {
                     out.append(" — ").append(outstanding.entry().reason());
                 }
@@ -602,6 +665,45 @@ public final class ReceiptRenderer {
             out.append("  outstanding:     # what is to be removed\n");
             out.append("    - match: \"text from the warning\"\n      issue: IKE-Network/ike-issues#N\n```\n\n");
         }
+    }
+
+    /**
+     * Says plainly that what test JVMs printed went to files and was not
+     * heard, so that no count of zero below reads as a warning gone.
+     */
+    private static void renderTestOutputFiles(StringBuilder out, TestOutputFiles files) {
+        List<String> modules = files.modules();
+        out.append("**Test stderr was not heard in this build.** Test JVMs");
+        if (!modules.isEmpty()) {
+            int named = Math.min(modules.size(), MAX_CONSOLE_MODULES);
+            out.append(" in ").append(modules.size()).append(" module(s) — ")
+                    .append(String.join(", ", modules.subList(0, named)));
+            if (modules.size() > named) {
+                out.append(", … +").append(modules.size() - named);
+            }
+            out.append(" —");
+        }
+        out.append(" wrote their output to ").append(files.files())
+                .append(" `*-output.txt` file(s) in their `surefire-reports` and `failsafe-reports` folders\n")
+                .append("instead of the console (`redirectTestOutputToFile`). A warning they printed is neither\n")
+                .append("counted nor gated here, and an entry below that was not seen may still be printed: take\n")
+                .append("an entry off a list only from the receipt of a build without `redirectTestOutputToFile`.\n\n");
+    }
+
+    /**
+     * Words a listed entry that matched nothing. Taking it out is advised
+     * only when the session could have heard it: a live receipt has not
+     * heard the rest of the build, and a session whose test output went to
+     * files did not hear what test JVMs printed.
+     */
+    private static String notSeen(Console console, boolean live, String advice) {
+        if (live) {
+            return " — not seen yet";
+        }
+        if (console.testOutputFiles().any()) {
+            return " — not seen, but test stderr was not heard in this build";
+        }
+        return " — not seen this session; " + advice;
     }
 
     private static void renderConsoleItems(StringBuilder out, Console console) {
@@ -1201,6 +1303,9 @@ public final class ReceiptRenderer {
                     .append(marked(YELLOW, warnings)).append(warnings).append(" warning(s)");
             if (console.ignoredLines() > 0) {
                 out.append(", ").append(console.ignoredLines()).append(" ignored");
+            }
+            if (console.testOutputFiles().any()) {
+                out.append(", test stderr not heard");
             }
         } else {
             out.append("not captured");

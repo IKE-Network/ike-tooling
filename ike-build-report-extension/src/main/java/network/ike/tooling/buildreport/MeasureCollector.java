@@ -178,6 +178,10 @@ public final class MeasureCollector {
         values.put(MeasureKey.WARNINGS_KINDS_NEW.key(), (double) console.newKinds().size());
         values.put(MeasureKey.WARNINGS_OUTSTANDING.key(),
                 (double) console.outstanding().stream().mapToInt(ReceiptRenderer.Outstanding::lines).sum());
+        if (console.testOutputFiles().any()) {
+            notes.add("warnings: test stderr, written to " + console.testOutputFiles().files()
+                    + " *-output.txt file(s) under redirectTestOutputToFile");
+        }
     }
 
     /**

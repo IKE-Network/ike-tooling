@@ -3,6 +3,8 @@ package network.ike.tooling.buildreport;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
@@ -174,6 +176,76 @@ class ConsoleKindsTest {
         assertThat(measures.value(MeasureKey.WARNINGS_TOTAL)).isEqualTo(17.0);
         assertThat(measures.value(MeasureKey.WARNINGS_KINDS_NEW)).isEqualTo(2.0);
         assertThat(measures.value(MeasureKey.WARNINGS_OUTSTANDING)).isEqualTo(10.0);
+    }
+
+    @Test
+    void theTestOutputThisSessionWroteToFilesIsFoundAndAnEarlierBuildsIsNot() throws IOException {
+        Instant since = Instant.now().minusSeconds(60);
+        ModuleLocation alpha = ModuleLocation.standard("alpha", tempDir.resolve("alpha"));
+        ModuleLocation beta = ModuleLocation.standard("beta", tempDir.resolve("beta"));
+        ModuleLocation gamma = ModuleLocation.standard("gamma", tempDir.resolve("gamma"));
+        Path alphaUnit = Files.createDirectories(alpha.buildDirectory().resolve("surefire-reports"));
+        Files.writeString(alphaUnit.resolve("pkg.AlphaTest-output.txt"), "Mockito is currently self-attaching");
+        Files.writeString(alphaUnit.resolve("pkg.AlphaTest.txt"), "Tests run: 1");
+        Files.writeString(alphaUnit.resolve("TEST-pkg.AlphaTest.xml"), "<testsuite/>");
+        Path alphaIntegration = Files.createDirectories(alpha.buildDirectory().resolve("failsafe-reports"));
+        Files.writeString(alphaIntegration.resolve("pkg.AlphaIT-output.txt"), "[Fatal Error] :1:1:");
+        Path betaUnit = Files.createDirectories(beta.buildDirectory().resolve("surefire-reports"));
+        Path earlier = Files.writeString(betaUnit.resolve("pkg.BetaTest-output.txt"), "left by an earlier build");
+        Files.setLastModifiedTime(earlier, FileTime.from(since.minusSeconds(3600)));
+
+        ReceiptRenderer.TestOutputFiles found = TestReports.outputFiles(List.of(alpha, beta, gamma), since);
+
+        assertThat(found.files()).isEqualTo(2);
+        assertThat(found.modules()).containsExactly("alpha");
+        assertThat(TestReports.outputFiles(List.of(beta, gamma), since).any())
+                .as("an earlier build's file, or no report folder at all, is nothing unheard").isFalse();
+    }
+
+    @Test
+    void aBuildThatDidNotHearTestStderrAdvisesTakingNothingOffEitherList() {
+        ReceiptRenderer.Console sorted = ReceiptRenderer.Console.of(true, List.of(
+                        warning("Consumer POM for dev.ikm.tinkar:tinkar-bom is invalid", "")),
+                0,
+                List.of(new ConsoleIgnore("Using incubator modules", "JVM notice")),
+                List.of(new ConsoleOutstanding("Mockito is currently self-attaching", "IKE-Network/ike-issues#7", ""),
+                        new ConsoleOutstanding("Consumer POM for", "IKE-Network/ike-issues#8", "the BOM's own POM")))
+                .withTestOutputFiles(new ReceiptRenderer.TestOutputFiles(91,
+                        List.of("komet-claude-plugin", "kview", "tinkar-service", "kb-validation")));
+
+        String receipt = ReceiptRenderer.render("test", ZonedDateTime.now(), LedgerMode.GATE, "",
+                new LedgerEvaluation(List.of(), List.of(), List.of(), List.of()), null, sorted);
+
+        assertThat(receipt)
+                .contains("**Test stderr was not heard in this build.** Test JVMs in 4 module(s) — "
+                        + "komet-claude-plugin, kview, tinkar-service, … +1 — wrote their output to 91 `*-output.txt` file(s)")
+                .contains("take\nan entry off a list only from the receipt of a build without `redirectTestOutputToFile`.")
+                .contains("`Mockito is currently self-attaching` — IKE-Network/ike-issues#7"
+                        + " — not seen, but test stderr was not heard in this build\n")
+                .contains("`Using incubator modules` — not seen, but test stderr was not heard in this build\n")
+                .as("an entry this build did see keeps its reason")
+                .contains("`Consumer POM for` — IKE-Network/ike-issues#8 — the BOM's own POM\n")
+                .contains("· console: 0 error(s), 🟡 1 warning(s), test stderr not heard\n")
+                .doesNotContain("take it off the list")
+                .doesNotContain("may no longer be needed");
+
+        assertThat(MeasureCollector.collect(tempDir, List.of(), null, sorted, Ledger.empty()).notes())
+                .contains("warnings: test stderr, written to 91 *-output.txt file(s) under redirectTestOutputToFile");
+    }
+
+    @Test
+    void aQuietConsoleStillSaysWhatItDidNotHear() {
+        ReceiptRenderer.Console quiet = ReceiptRenderer.Console.QUIET
+                .withTestOutputFiles(new ReceiptRenderer.TestOutputFiles(3, List.of("ike-maven-plugin")));
+
+        String receipt = ReceiptRenderer.render("test", ZonedDateTime.now(), LedgerMode.REPORT, "",
+                new LedgerEvaluation(List.of(), List.of(), List.of(), List.of()), null, quiet);
+
+        assertThat(receipt).contains("## 🔵 CONSOLE\n\n**Test stderr was not heard in this build.** Test JVMs in 1 module(s)"
+                + " — ike-maven-plugin — wrote their output to 3 `*-output.txt` file(s)");
+        assertThat(ReceiptRenderer.render("test", ZonedDateTime.now(), LedgerMode.REPORT, "",
+                new LedgerEvaluation(List.of(), List.of(), List.of(), List.of()), null, ReceiptRenderer.Console.QUIET))
+                .as("a console that heard everything and stayed quiet has no section").doesNotContain("CONSOLE");
     }
 
     private static ConsoleMessages.Item warning(String message, String kind) {

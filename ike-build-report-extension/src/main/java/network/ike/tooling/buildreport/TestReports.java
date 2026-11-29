@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -41,6 +42,9 @@ final class TestReports {
     private static final String REPORT_PREFIX = "TEST-";
     private static final String REPORT_SUFFIX = ".xml";
     private static final String SUITE_ELEMENT = "testsuite";
+
+    /** The end of the name of a file a test class's output went to under {@code redirectTestOutputToFile}. */
+    private static final String OUTPUT_SUFFIX = "-output.txt";
 
     /**
      * One test class's report.
@@ -139,6 +143,54 @@ final class TestReports {
         values.put(MeasureKey.TESTS_SECONDS.key(), round(seconds));
         suites.sort(Comparator.comparingDouble(Measures.SlowSuite::seconds).reversed());
         slowest.addAll(suites.subList(0, Math.min(SLOWEST_KEPT, suites.size())));
+    }
+
+    /**
+     * Finds the test output the session wrote to files instead of the
+     * console: the {@code *-output.txt} files surefire and failsafe write
+     * under {@code redirectTestOutputToFile}, modified since the session
+     * began, so a file an earlier build left is not counted.
+     *
+     * <p>Only names and times are read, never content. Never throws: a
+     * folder that cannot be listed is passed over.</p>
+     *
+     * @param modules the reactor's modules
+     * @param since   when the session began
+     * @return the files found and the modules that wrote them
+     */
+    static ReceiptRenderer.TestOutputFiles outputFiles(List<ModuleLocation> modules, Instant since) {
+        int files = 0;
+        List<String> writers = new ArrayList<>();
+        for (ModuleLocation module : modules) {
+            int mine = 0;
+            for (String directory : List.of(SUREFIRE_DIRECTORY, FAILSAFE_DIRECTORY)) {
+                Path reports = module.buildDirectory().resolve(directory);
+                if (!Files.isDirectory(reports)) {
+                    continue;
+                }
+                try (Stream<Path> entries = Files.list(reports)) {
+                    mine += (int) entries
+                            .filter(path -> path.getFileName().toString().endsWith(OUTPUT_SUFFIX))
+                            .filter(path -> modifiedSince(path, since))
+                            .count();
+                } catch (IOException | RuntimeException e) {
+                    // Passed over: the receipt then claims less, never more.
+                }
+            }
+            if (mine > 0) {
+                files += mine;
+                writers.add(module.name());
+            }
+        }
+        return files == 0 ? ReceiptRenderer.TestOutputFiles.NONE : new ReceiptRenderer.TestOutputFiles(files, writers);
+    }
+
+    private static boolean modifiedSince(Path file, Instant since) {
+        try {
+            return !Files.getLastModifiedTime(file).toInstant().isBefore(since);
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**

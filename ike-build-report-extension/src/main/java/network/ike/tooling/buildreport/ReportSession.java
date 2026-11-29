@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -92,6 +93,12 @@ public final class ReportSession {
     private static volatile Path executionRoot;
     private static volatile boolean consoleTapped;
 
+    /**
+     * When the session began, by which a test output file this session
+     * wrote is told from one an earlier build left.
+     */
+    private static volatile Instant sessionStart = Instant.now();
+
     /** Shortest interval between live receipt updates driven by goal changes. */
     private static final long LIVE_INTERVAL_NANOS = 1_000_000_000L;
 
@@ -124,6 +131,7 @@ public final class ReportSession {
         ACTIVITY.reset();
         CONSOLE.reset();
         consoleTapped = false;
+        sessionStart = Instant.now();
         lastLiveNanos = 0L;
         liveLedger = null;
         stopHeartbeat();
@@ -364,11 +372,18 @@ public final class ReportSession {
         snapshot = new ArrayList<>(RepositoryProvenance.enrich(
                 snapshot, observations, resolvedPoms, localRepository, root));
 
+        // What test JVMs printed to files under redirectTestOutputToFile never
+        // reached the console: the receipt says so instead of counting it as gone.
+        List<ModuleLocation> modules;
+        synchronized (MODULES) {
+            modules = List.copyOf(MODULES);
+        }
+        ReceiptRenderer.Console console = ReceiptRenderer.Console.of(consoleTapped, CONSOLE.snapshot(),
+                        CONSOLE.overflow(), ledger.consoleIgnores(), ledger.consoleOutstanding())
+                .withTestOutputFiles(TestReports.outputFiles(modules, sessionStart));
+        BuildActivity.Overview overview = ACTIVITY.snapshot();
         // Measures next: a violated bound is a finding like any other and
         // is evaluated with the rest (ike-issues#1207).
-        ReceiptRenderer.Console console = ReceiptRenderer.Console.of(consoleTapped, CONSOLE.snapshot(),
-                CONSOLE.overflow(), ledger.consoleIgnores(), ledger.consoleOutstanding());
-        BuildActivity.Overview overview = ACTIVITY.snapshot();
         MeasureReport measureReport = measure(root, overview, console, ledger);
         snapshot.addAll(Ledger.measureFindings(measureReport.statuses()));
         // A console warning on neither of the ledger's lists is a new kind: a finding, evaluated with the rest.

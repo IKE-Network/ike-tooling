@@ -154,6 +154,12 @@ a kind on neither of the ledger's two console lists fails the gate in
   Its lines still count. The list only shrinks: the receipt names an
   entry that matched nothing, so it can be taken out.
 
+A build whose tests write their output to files
+(`redirectTestOutputToFile`, as `.mvn/maven.config` may set) does not
+hear their stderr. Its receipt says so, and advises taking nothing off
+either list: an entry comes out on the receipt of a build that ran
+without it.
+
 So a new test leaves stderr as it found it. Two ways that work:
 
 - **A failure on a thread the test does not own**, such as a library's
