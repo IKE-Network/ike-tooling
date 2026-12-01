@@ -88,26 +88,32 @@ public class KbCreatePublishMojo extends KbCreateParameters implements org.apach
 <span class="nc" id="L88">                log.warn(&quot;Validation skipped (-DskipVerify): build the project before first use.&quot;);</span>
             } else {
 <span class="nc" id="L90">                log.info(&quot;Validating the new project (./mvnw validate) …&quot;);</span>
-<span class="nc" id="L91">                KbCreateSupport.run(log, target, wrapper(target), &quot;-B&quot;, &quot;-q&quot;, &quot;validate&quot;);</span>
-<span class="nc" id="L92">                log.info(&quot;The new project validates.&quot;);</span>
+                try {
+<span class="nc" id="L92">                    KbCreateSupport.run(log, target, wrapper(target), &quot;-B&quot;, &quot;-q&quot;, &quot;validate&quot;);</span>
+<span class="nc" id="L93">                } catch (MojoException failed) {</span>
+<span class="nc" id="L94">                    throw plan.mirrorNote()</span>
+<span class="nc" id="L95">                            .map(note -&gt; new MojoException(failed.getMessage() + System.lineSeparator() + note, failed))</span>
+<span class="nc" id="L96">                            .orElse(failed);</span>
+<span class="nc" id="L97">                }</span>
+<span class="nc" id="L98">                log.info(&quot;The new project validates.&quot;);</span>
             }
-<span class="nc bnc" id="L94" title="All 2 branches missed.">            for (String line : plan.report(target.toString())) {</span>
-<span class="nc" id="L95">                log.info(line);</span>
-<span class="nc" id="L96">            }</span>
-<span class="nc" id="L97">            log.info(&quot;  Files:&quot;);</span>
-<span class="nc" id="L98">            written.forEach(file -&gt; log.info(&quot;    &quot; + file));</span>
-<span class="nc" id="L99">            log.info(&quot;Next:&quot;);</span>
-<span class="nc" id="L100">            log.info(&quot;  cd &quot; + target);</span>
-<span class="nc" id="L101">            log.info(&quot;  ./mvnw verify    assemble and verify the knowledge base&quot;);</span>
-<span class="nc" id="L102">            log.info(&quot;  ./mvnw deploy    publish it to &quot; + plan.inputs().distributionId());</span>
-<span class="nc" id="L103">            log.info(&quot;  To publish the repository: git remote add origin &lt;url&gt;, replace the three&quot;</span>
+<span class="nc bnc" id="L100" title="All 2 branches missed.">            for (String line : plan.report(target.toString())) {</span>
+<span class="nc" id="L101">                log.info(line);</span>
+<span class="nc" id="L102">            }</span>
+<span class="nc" id="L103">            log.info(&quot;  Files:&quot;);</span>
+<span class="nc" id="L104">            written.forEach(file -&gt; log.info(&quot;    &quot; + file));</span>
+<span class="nc" id="L105">            log.info(&quot;Next:&quot;);</span>
+<span class="nc" id="L106">            log.info(&quot;  cd &quot; + target);</span>
+<span class="nc" id="L107">            log.info(&quot;  ./mvnw verify    assemble and verify the knowledge base&quot;);</span>
+<span class="nc" id="L108">            log.info(&quot;  ./mvnw deploy    publish it to &quot; + plan.inputs().distributionId());</span>
+<span class="nc" id="L109">            log.info(&quot;  To publish the repository: git remote add origin &lt;url&gt;, replace the three&quot;</span>
                     + &quot; &lt;scm&gt; URLs in pom.xml with it, then git push -u origin main.&quot;);
-<span class="nc" id="L105">        } catch (IOException e) {</span>
-<span class="nc" id="L106">            throw new MojoException(&quot;Cannot create the knowledge base: &quot; + e.getMessage(), e);</span>
+<span class="nc" id="L111">        } catch (IOException e) {</span>
+<span class="nc" id="L112">            throw new MojoException(&quot;Cannot create the knowledge base: &quot; + e.getMessage(), e);</span>
         } finally {
-<span class="nc" id="L108">            KbCreateDraftMojo.deleteQuietly(scaffold);</span>
+<span class="nc" id="L114">            KbCreateDraftMojo.deleteQuietly(scaffold);</span>
         }
-<span class="nc" id="L110">    }</span>
+<span class="nc" id="L116">    }</span>
 
     /**
      * Refuses a folder that already holds a project: creation runs once.
@@ -116,11 +122,11 @@ public class KbCreatePublishMojo extends KbCreateParameters implements org.apach
      * @throws MojoException if it holds a {@code pom.xml} or a {@code .git}
      */
     static void refuseExisting(Path target) {
-<span class="fc bfc" id="L119" title="All 4 branches covered.">        if (Files.isRegularFile(target.resolve(&quot;pom.xml&quot;)) || Files.exists(target.resolve(&quot;.git&quot;))) {</span>
-<span class="fc" id="L120">            throw new MojoException(&quot;Creation runs once — &quot; + target + &quot; already holds a project&quot;</span>
+<span class="fc bfc" id="L125" title="All 4 branches covered.">        if (Files.isRegularFile(target.resolve(&quot;pom.xml&quot;)) || Files.exists(target.resolve(&quot;.git&quot;))) {</span>
+<span class="fc" id="L126">            throw new MojoException(&quot;Creation runs once — &quot; + target + &quot; already holds a project&quot;</span>
                     + &quot; (a pom.xml or a .git). Choose another -Dname or -DtargetDirectory.&quot;);
         }
-<span class="fc" id="L123">    }</span>
+<span class="fc" id="L129">    }</span>
 
     /**
      * Writes the rendered files.
@@ -131,30 +137,30 @@ public class KbCreatePublishMojo extends KbCreateParameters implements org.apach
      * @throws IOException if a file cannot be written
      */
     static List&lt;String&gt; write(Path target, Map&lt;String, String&gt; files) throws IOException {
-<span class="fc" id="L134">        List&lt;String&gt; written = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L135" title="All 2 branches covered.">        for (Map.Entry&lt;String, String&gt; file : files.entrySet()) {</span>
-<span class="fc" id="L136">            Path path = target.resolve(file.getKey());</span>
-<span class="fc" id="L137">            Files.createDirectories(path.getParent());</span>
-<span class="fc" id="L138">            Files.writeString(path, file.getValue(), StandardCharsets.UTF_8);</span>
-<span class="fc" id="L139">            written.add(file.getKey());</span>
-<span class="fc" id="L140">        }</span>
-<span class="fc" id="L141">        return written;</span>
+<span class="fc" id="L140">        List&lt;String&gt; written = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">        for (Map.Entry&lt;String, String&gt; file : files.entrySet()) {</span>
+<span class="fc" id="L142">            Path path = target.resolve(file.getKey());</span>
+<span class="fc" id="L143">            Files.createDirectories(path.getParent());</span>
+<span class="fc" id="L144">            Files.writeString(path, file.getValue(), StandardCharsets.UTF_8);</span>
+<span class="fc" id="L145">            written.add(file.getKey());</span>
+<span class="fc" id="L146">        }</span>
+<span class="fc" id="L147">        return written;</span>
     }
 
     private void commit(Path target, KbCreatePlan plan, List&lt;String&gt; written) {
-<span class="nc" id="L145">        KbCreateSupport.run(log, target, &quot;git&quot;, &quot;init&quot;, &quot;-q&quot;, &quot;-b&quot;, &quot;main&quot;);</span>
-<span class="nc" id="L146">        List&lt;String&gt; add = new ArrayList&lt;&gt;(List.of(&quot;git&quot;, &quot;add&quot;, &quot;--&quot;));</span>
-<span class="nc" id="L147">        add.addAll(written);</span>
-<span class="nc" id="L148">        KbCreateSupport.run(log, target, add.toArray(new String[0]));</span>
-<span class="nc" id="L149">        KbCreateSupport.run(log, target, &quot;git&quot;, &quot;commit&quot;, &quot;-q&quot;, &quot;-m&quot;,</span>
-<span class="nc" id="L150">                &quot;Genesis of &quot; + plan.inputs().artifactId() + &quot; (&quot; + plan.displayName() + &quot;)\n\n&quot;</span>
-<span class="nc" id="L151">                        + &quot;Generated by ike:kb-create-publish: a &quot; + plan.inputs().kind().label()</span>
-<span class="nc" id="L152">                        + &quot; publishing &quot; + String.join(&quot;, &quot;, plan.publishes()) + &quot;.&quot;);</span>
-<span class="nc" id="L153">    }</span>
+<span class="nc" id="L151">        KbCreateSupport.run(log, target, &quot;git&quot;, &quot;init&quot;, &quot;-q&quot;, &quot;-b&quot;, &quot;main&quot;);</span>
+<span class="nc" id="L152">        List&lt;String&gt; add = new ArrayList&lt;&gt;(List.of(&quot;git&quot;, &quot;add&quot;, &quot;--&quot;));</span>
+<span class="nc" id="L153">        add.addAll(written);</span>
+<span class="nc" id="L154">        KbCreateSupport.run(log, target, add.toArray(new String[0]));</span>
+<span class="nc" id="L155">        KbCreateSupport.run(log, target, &quot;git&quot;, &quot;commit&quot;, &quot;-q&quot;, &quot;-m&quot;,</span>
+<span class="nc" id="L156">                &quot;Genesis of &quot; + plan.inputs().artifactId() + &quot; (&quot; + plan.displayName() + &quot;)\n\n&quot;</span>
+<span class="nc" id="L157">                        + &quot;Generated by ike:kb-create-publish: a &quot; + plan.inputs().kind().label()</span>
+<span class="nc" id="L158">                        + &quot; publishing &quot; + String.join(&quot;, &quot;, plan.publishes()) + &quot;.&quot;);</span>
+<span class="nc" id="L159">    }</span>
 
     private static String wrapper(Path target) {
-<span class="nc" id="L156">        boolean windows = System.getProperty(&quot;os.name&quot;, &quot;&quot;).toLowerCase(Locale.ROOT).startsWith(&quot;windows&quot;);</span>
-<span class="nc bnc" id="L157" title="All 2 branches missed.">        return target.resolve(windows ? &quot;mvnw.cmd&quot; : &quot;mvnw&quot;).toString();</span>
+<span class="nc" id="L162">        boolean windows = System.getProperty(&quot;os.name&quot;, &quot;&quot;).toLowerCase(Locale.ROOT).startsWith(&quot;windows&quot;);</span>
+<span class="nc bnc" id="L163" title="All 2 branches missed.">        return target.resolve(windows ? &quot;mvnw.cmd&quot; : &quot;mvnw&quot;).toString();</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

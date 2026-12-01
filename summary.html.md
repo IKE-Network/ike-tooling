@@ -1,6 +1,6 @@
 ---
-date_published: 2026-11-27
-date_modified: 2026-11-27
+date_published: 2026-11-30
+date_modified: 2026-11-30
 canonical_url: https://ike.network/ike-tooling/summary.html
 ---
 
@@ -27,5 +27,5 @@ canonical_url: https://ike.network/ike-tooling/summary.html
 | --- | --- |
 | GroupId | network.ike.tooling |
 | ArtifactId | ike-tooling |
-| Version | 283 |
+| Version | 284 |
 | Type | pom |

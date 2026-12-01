@@ -1,12 +1,12 @@
 ---
-date_published: 2026-11-27
-date_modified: 2026-11-27
+date_published: 2026-11-30
+date_modified: 2026-11-30
 canonical_url: https://ike.network/ike-tooling/built-with.html
 ---
 
 # Built With
 
-Open-source software that `ike-tooling` 283 depends on, links against, ships within, or invokes at runtime.
+Open-source software that `ike-tooling` 284 depends on, links against, ships within, or invokes at runtime.
 
 Three layers of attribution ship with each release:
 
