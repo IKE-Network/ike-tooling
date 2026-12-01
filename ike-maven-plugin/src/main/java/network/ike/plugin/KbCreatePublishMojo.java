@@ -88,7 +88,13 @@ public class KbCreatePublishMojo extends KbCreateParameters implements org.apach
                 log.warn("Validation skipped (-DskipVerify): build the project before first use.");
             } else {
                 log.info("Validating the new project (./mvnw validate) …");
-                KbCreateSupport.run(log, target, wrapper(target), "-B", "-q", "validate");
+                try {
+                    KbCreateSupport.run(log, target, wrapper(target), "-B", "-q", "validate");
+                } catch (MojoException failed) {
+                    throw plan.mirrorNote()
+                            .map(note -> new MojoException(failed.getMessage() + System.lineSeparator() + note, failed))
+                            .orElse(failed);
+                }
                 log.info("The new project validates.");
             }
             for (String line : plan.report(target.toString())) {

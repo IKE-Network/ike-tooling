@@ -45,6 +45,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -195,7 +196,8 @@ final class KbCreateSupport {
     }
 
     /**
-     * Runs a command in a directory, logging its output, and fails on a non-zero exit.
+     * Runs a command in a directory, logging its output, and fails on a non-zero exit. The
+     * failure carries what the command said ({@link #failure}).
      *
      * @param log       where its output goes
      * @param directory where it runs
@@ -204,6 +206,7 @@ final class KbCreateSupport {
      */
     static void run(Log log, Path directory, String... command) {
         try {
+            List<String> said = new ArrayList<>();
             Process process = new ProcessBuilder(command)
                     .directory(directory.toFile())
                     .redirectErrorStream(true)
@@ -213,12 +216,13 @@ final class KbCreateSupport {
                 String line = reader.readLine();
                 while (line != null) {
                     log.info("[kb-create] " + line);
+                    said.add(line);
                     line = reader.readLine();
                 }
             }
             int exit = process.waitFor();
             if (exit != 0) {
-                throw new MojoException("Step failed (exit " + exit + "): " + String.join(" ", command));
+                throw new MojoException(failure(exit, List.of(command), said));
             }
         } catch (IOException e) {
             throw new MojoException("Cannot run: " + String.join(" ", command), e);
@@ -226,5 +230,45 @@ final class KbCreateSupport {
             Thread.currentThread().interrupt();
             throw new MojoException("Interrupted running: " + String.join(" ", command), e);
         }
+    }
+
+    /** How Maven marks a line of a failure. */
+    private static final String ERROR = "[ERROR]";
+
+    /** A terminal's color code, which a build's own configuration may switch on. */
+    private static final Pattern COLOR = Pattern.compile("\u001B\\[[;\\d]*m");
+
+    /** How many lines of what a failed step said its failure carries. */
+    private static final int FAILURE_LINES = 6;
+
+    /**
+     * Why a step failed: that it did, and what it said. A Maven step's {@code [ERROR]} lines are
+     * kept, without the advice Maven ends every failure with; of any other step, its last lines.
+     * Without them a failed {@code validate} said only that it failed, and the reason, such as a
+     * knowledge source no repository has, stayed in the log above (IKE-Network/ike-issues#1413).
+     *
+     * @param exit    the step's exit code
+     * @param command the command and its arguments
+     * @param said    every line the step wrote
+     * @return the failure's text: one line naming the step, then what it said, indented
+     */
+    static String failure(int exit, List<String> command, List<String> said) {
+        List<String> plain = said.stream().map(line -> COLOR.matcher(line).replaceAll("").strip())
+                .filter(line -> !line.isEmpty()).toList();
+        List<String> errors = plain.stream().filter(line -> line.startsWith(ERROR))
+                .map(line -> line.substring(ERROR.length()).replaceFirst(" -> \\[Help \\d+]$", "").strip())
+                .filter(line -> !line.isEmpty() && !advice(line)).toList();
+        List<String> kept = errors.isEmpty()
+                ? plain.subList(Math.max(0, plain.size() - FAILURE_LINES), plain.size())
+                : errors.subList(0, Math.min(FAILURE_LINES, errors.size()));
+        StringBuilder text = new StringBuilder("Step failed (exit " + exit + "): " + String.join(" ", command));
+        kept.forEach(line -> text.append(System.lineSeparator()).append("  ").append(line));
+        return text.toString();
+    }
+
+    private static boolean advice(String line) {
+        return line.startsWith("To see the full stack trace") || line.startsWith("Re-run Maven")
+                || line.startsWith("For more information about the errors") || line.startsWith("[Help ")
+                || line.startsWith("-> [Help ");
     }
 }

@@ -127,6 +127,8 @@ final class KbCreatePlan {
      * @param rocksKbVersion        the {@code rocks-kb} version, for a Rocks store
      * @param rocksdbjniVersion     the {@code rocksdbjni} version, for a Rocks store
      * @param rocksdbjniClassifier  the {@code rocksdbjni} platform classifier
+     * @param sourceRepository      the repository the knowledge sources were pinned against,
+     *                              which the POM names so the build reads them from it
      */
     record Inputs(KbKind kind, String groupId, String artifactId, String version,
                   String displayName, String description, String parentVersion,
@@ -135,7 +137,8 @@ final class KbCreatePlan {
                   String collection, String distributionId, String releasesUrl,
                   String snapshotsUrl, String siteUrl, Boolean rocks, String heap,
                   String editModule, String providerVersion, String tinkarCoreVersion,
-                  String rocksKbVersion, String rocksdbjniVersion, String rocksdbjniClassifier) {
+                  String rocksKbVersion, String rocksdbjniVersion, String rocksdbjniClassifier,
+                  KbSourceRepository sourceRepository) {
 
         /** Copies the knowledge source list. */
         Inputs {
@@ -413,6 +416,8 @@ final class KbCreatePlan {
         tokens.put("releasesUrl", xml(in.releasesUrl()));
         tokens.put("snapshotsUrl", xml(in.snapshotsUrl()));
         tokens.put("siteUrl", xml(in.siteUrl()));
+        tokens.put("sourceRepositoryId", xml(in.sourceRepository().id()));
+        tokens.put("sourceRepositoryUrl", xml(in.sourceRepository().url()));
         tokens.put("properties", properties(templates));
         tokens.put("dependencies", dependencies(templates));
         tokens.put("plugins", plugins(templates));
@@ -550,6 +555,7 @@ final class KbCreatePlan {
         }
         tokens.put("knowledgeSourceList", trimTrailingNewline(knowledgeSources.toString()));
         tokens.put("distributionId", in.distributionId());
+        tokens.put("sourceRepositoryId", in.sourceRepository().id());
         tokens.put("heap", heap);
         tokens.put("authoringSection", in.kind() != KbKind.ASSEMBLY ? "" : """
 
@@ -560,6 +566,16 @@ final class KbCreatePlan {
                 Komet to open. Commit `changesets/`: the next build folds it in.
                 """.formatted(in.artifactId()));
         return tokens;
+    }
+
+    /**
+     * What to tell the person when a mirror of their Maven settings is read in place of the
+     * repository the knowledge sources are in: the build may then not find them.
+     *
+     * @return the note, or empty when the repository is read directly
+     */
+    Optional<String> mirrorNote() {
+        return in.sourceRepository().mirrorNote();
     }
 
     /**
@@ -588,6 +604,8 @@ final class KbCreatePlan {
         lines.add("  Knowledge sources total: " + gib(knowledgeSourceBytes()) + "; estimated loaded heap " + gib(estimatedLoadedBytes()));
         lines.add("  Rocks store:  " + (rocks ? "yes" : "no") + " — " + rocksReason());
         lines.add("  Build heap:   " + heap + (in.heap() != null && !in.heap().isBlank() ? " (set by -Dheap)" : " (estimated)"));
+        lines.add("  Reads from:   " + in.sourceRepository().id() + " " + in.sourceRepository().url());
+        mirrorNote().ifPresent(note -> lines.add("  Mirror:       " + note));
         lines.add("  Deploys to:   " + in.distributionId() + " " + in.snapshotsUrl());
         lines.add("  Collection:   " + (in.collection() == null || in.collection().isBlank() ? "none" : in.collection().strip()));
         lines.add("  SCM:          " + in.scmUrl() + " (until a remote is added)");

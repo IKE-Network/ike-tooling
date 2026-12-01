@@ -38,6 +38,57 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class KbCreateSupportTest {
 
     @Test
+    @DisplayName("A failed Maven step says what Maven said, without color codes or Maven's closing advice")
+    void failedMavenStepSaysWhy() {
+        String red = "\u001B[31;1m";
+        String plain = "\u001B[0m";
+        List<String> said = List.of(
+                "[INFO] Scanning for projects...",
+                "[" + red + "ERROR" + plain + "] Failed to execute goal on project my-kb: " + red
+                        + "Could not resolve dependencies for project network.ike.data:my-kb:pom:1-SNAPSHOT" + plain,
+                "[" + red + "ERROR" + plain + "] " + red + "\tCould not find artifact network.ike.data:loinc-kb:zip:unreasoned-pb:1"
+                        + " in nexus-all (https://repo/ike-public/)" + plain,
+                "[" + red + "ERROR" + plain + "] " + plain + "-> [Help 1]",
+                "[" + red + "ERROR" + plain + "] ",
+                "[" + red + "ERROR" + plain + "] To see the full stack trace of the errors, re-run Maven with the '-e' switch",
+                "[" + red + "ERROR" + plain + "] Re-run Maven using the '-X' switch to enable verbose output",
+                "[" + red + "ERROR" + plain + "] For more information about the errors and possible solutions, please read the following articles:",
+                "[" + red + "ERROR" + plain + "] [Help 1] http://cwiki.apache.org/confluence/display/MAVEN/DependencyResolutionException");
+
+        assertThat(KbCreateSupport.failure(1, List.of("/work/my-kb/mvnw", "-B", "-q", "validate"), said).lines())
+                .containsExactly(
+                        "Step failed (exit 1): /work/my-kb/mvnw -B -q validate",
+                        "  Failed to execute goal on project my-kb: Could not resolve dependencies for project"
+                                + " network.ike.data:my-kb:pom:1-SNAPSHOT",
+                        "  Could not find artifact network.ike.data:loinc-kb:zip:unreasoned-pb:1"
+                                + " in nexus-all (https://repo/ike-public/)");
+    }
+
+    @Test
+    @DisplayName("A failed step of another tool says its last lines, and one that said nothing says only that it failed")
+    void failedStepSaysItsLastLines() {
+        List<String> said = List.of("one", "two", "", "three", "four", "five", "six", "fatal: not a git repository");
+
+        assertThat(KbCreateSupport.failure(128, List.of("git", "add", "."), said).lines())
+                .containsExactly("Step failed (exit 128): git add .", "  two", "  three", "  four", "  five", "  six",
+                        "  fatal: not a git repository");
+        assertThat(KbCreateSupport.failure(2, List.of("git", "commit"), List.of())).isEqualTo("Step failed (exit 2): git commit");
+    }
+
+    @Test
+    @DisplayName("A command that exits non-zero fails with what it wrote")
+    void runFailsWithWhatTheCommandWrote(@TempDir Path temp) {
+        String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+
+        assertThatThrownBy(() -> KbCreateSupport.run(new TestLog(), temp, java, "--no-such-option-of-java"))
+                .isInstanceOf(MojoException.class)
+                .hasMessageStartingWith("Step failed (exit 1): " + java + " --no-such-option-of-java")
+                .hasMessageContaining("--no-such-option-of-java" + System.lineSeparator() + "  ")
+                .hasMessageContaining("Unrecognized option");
+        assertThatCode(() -> KbCreateSupport.run(new TestLog(), temp, java, "-version")).doesNotThrowAnyException();
+    }
+
+    @Test
     @DisplayName("The kb templates are read by their path within kb/")
     void readsTemplates() {
         Map<String, String> templates = KbCreateSupport.templates(KbCreatePlanTest.SCAFFOLD);

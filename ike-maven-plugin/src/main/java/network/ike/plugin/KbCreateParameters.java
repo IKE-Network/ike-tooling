@@ -281,7 +281,9 @@ abstract class KbCreateParameters {
                     distributionId, releasesUrl, snapshotsUrl,
                     siteUrl != null && !siteUrl.isBlank() ? siteUrl.strip() : "https://ike.network/" + name.strip() + "/",
                     parseRocks(rocks), heap, editModule, providerVersion, tinkarCoreVersion,
-                    rocksKbVersion, rocksdbjniVersion, rocksdbjniClassifier));
+                    rocksKbVersion, rocksdbjniVersion, rocksdbjniClassifier,
+                    KbSourceRepository.of(knowledgeSourceRepositoryId, knowledgeSourceRepository,
+                            session.getSettings().getMirrors())));
         } catch (IllegalArgumentException e) {
             throw new MojoException(e.getMessage(), e);
         } catch (IOException e) {

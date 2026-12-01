@@ -49,6 +49,10 @@ class KbCreatePlanTest {
 
     private static final long MIB = 1L << 20;
 
+    /** The repository the knowledge sources of these plans were pinned against, read directly. */
+    private static final KbSourceRepository RESTRICTED =
+            new KbSourceRepository("ike-restricted", "https://repo/ike-restricted/", null);
+
     @BeforeAll
     static void loadTemplates() {
         templates = KbCreateSupport.templates(SCAFFOLD);
@@ -76,7 +80,7 @@ class KbCreatePlanTest {
         return new KbCreatePlan.Inputs(KbKind.ASSEMBLY, "network.ike.data", "my-kb", "1-SNAPSHOT",
                 null, null, "224", true, "file:///work/my-kb/", knowledgeSources, null, null, null, null, null,
                 "ike-restricted", "https://repo/releases/", "https://repo/snapshots/", "https://ike.network/my-kb/",
-                rocks, null, null, "7-SNAPSHOT", "1.127.7-SNAPSHOT", "0.1.5-SNAPSHOT", "10.4.2-r2", "osx");
+                rocks, null, null, "7-SNAPSHOT", "1.127.7-SNAPSHOT", "0.1.5-SNAPSHOT", "10.4.2-r2", "osx", RESTRICTED);
     }
 
     private static KbCreatePlan.Inputs sourceInputs(String importer, KbKnowledgeSource release, String releasePath, Boolean rocks) {
@@ -84,7 +88,7 @@ class KbCreatePlanTest {
                 "SNOMED CT NUVA Extension", null, "224", true, "file:///work/nuva-kb/", List.of(starterSet(), snomed()),
                 importer, release, releasePath, "release=full author=\"Snomed NUVA Extension Author\"", null,
                 "ike-restricted", "https://repo/releases/", "https://repo/snapshots/", "https://ike.network/nuva-kb/",
-                rocks, null, null, "7-SNAPSHOT", "1.127.7-SNAPSHOT", "0.1.5-SNAPSHOT", "10.4.2-r2", "osx");
+                rocks, null, null, "7-SNAPSHOT", "1.127.7-SNAPSHOT", "0.1.5-SNAPSHOT", "10.4.2-r2", "osx", RESTRICTED);
     }
 
     private static Document xml(String text) throws Exception {
@@ -131,7 +135,7 @@ class KbCreatePlanTest {
                 good.kind(), good.groupId(), "My KB", good.version(), null, null, good.parentVersion(), true,
                 good.scmUrl(), good.knowledgeSources(), null, null, null, null, null, good.distributionId(), good.releasesUrl(),
                 good.snapshotsUrl(), good.siteUrl(), null, null, null, good.providerVersion(), good.tinkarCoreVersion(),
-                good.rocksKbVersion(), good.rocksdbjniVersion(), good.rocksdbjniClassifier())))
+                good.rocksKbVersion(), good.rocksdbjniVersion(), good.rocksdbjniClassifier(), good.sourceRepository())))
                 .withMessageContaining("artifactId");
         assertThatIllegalArgumentException().isThrownBy(() -> new KbCreatePlan(assembly(List.of(), null)))
                 .withMessageContaining("at least one knowledge source");
@@ -166,7 +170,8 @@ class KbCreatePlanTest {
                 good.kind(), good.groupId(), good.artifactId(), good.version(), null, null, good.parentVersion(), true,
                 good.scmUrl(), good.knowledgeSources(), "snomed-rf2", null, "/r.zip", null, null, good.distributionId(),
                 good.releasesUrl(), good.snapshotsUrl(), good.siteUrl(), null, null, null, good.providerVersion(),
-                good.tinkarCoreVersion(), good.rocksKbVersion(), good.rocksdbjniVersion(), good.rocksdbjniClassifier())))
+                good.tinkarCoreVersion(), good.rocksKbVersion(), good.rocksdbjniVersion(), good.rocksdbjniClassifier(),
+                good.sourceRepository())))
                 .withMessageContaining("An assembly imports no release");
     }
 
@@ -264,7 +269,7 @@ class KbCreatePlanTest {
                 base.knowledgeSources(), null, null, null, null, "SOLOR", base.distributionId(), base.releasesUrl(),
                 base.snapshotsUrl(), base.siteUrl(), null, "-Xmx24g", "84cb2ae1-2790-4f0d-967d-0193b5d3f2d3",
                 base.providerVersion(), base.tinkarCoreVersion(), base.rocksKbVersion(), base.rocksdbjniVersion(),
-                base.rocksdbjniClassifier()));
+                base.rocksdbjniClassifier(), base.sourceRepository()));
         Map<String, String> files = plan.render(templates);
 
         assertThat(files).doesNotContainKey("src/assembly/rkb.xml").containsKey("changesets/.gitkeep");
@@ -347,7 +352,51 @@ class KbCreatePlanTest {
         assertThat(report).anyMatch(line -> line.contains("gudid-kb:zip:unreasoned-pb:20261001.2-20261111.021610-1, 2.74 GiB"));
         assertThat(report).anyMatch(line -> line.startsWith("  Rocks store:  yes"));
         assertThat(report).anyMatch(line -> line.contains("(its own Maven root)"));
+        assertThat(report).contains("  Reads from:   ike-restricted https://repo/ike-restricted/");
+        assertThat(report).as("read directly, so no mirror is named").noneMatch(line -> line.startsWith("  Mirror:"));
+        assertThat(plan.mirrorNote()).isEmpty();
         assertThat(KbCreatePlan.gib(461 * MIB)).isEqualTo("461.0 MiB");
+    }
+
+    @Test
+    @DisplayName("The POM names the repository the knowledge sources were pinned against, for releases and snapshots")
+    void namesTheSourceRepository() throws Exception {
+        for (KbCreatePlan.Inputs inputs : List.of(assembly(List.of(starterSet(), snomed()), null),
+                sourceInputs("snomed-rf2", null, "/releases/nuva.zip", null))) {
+            Document pom = xml(new KbCreatePlan(inputs).render(templates).get("pom.xml"));
+            NodeList repositories = pom.getElementsByTagName("repositories");
+            assertThat(repositories.getLength()).as("one <repositories> in the POM of " + inputs.artifactId()).isEqualTo(1);
+            NodeList named = ((Element) repositories.item(0)).getElementsByTagName("repository");
+            assertThat(named.getLength()).isEqualTo(1);
+            Element repository = (Element) named.item(0);
+            assertThat(repository.getElementsByTagName("id").item(0).getTextContent()).isEqualTo("ike-restricted");
+            assertThat(repository.getElementsByTagName("url").item(0).getTextContent()).isEqualTo("https://repo/ike-restricted/");
+            NodeList enabled = repository.getElementsByTagName("enabled");
+            assertThat(enabled.getLength()).as("releases and snapshots").isEqualTo(2);
+            assertThat(enabled.item(0).getTextContent()).isEqualTo("true");
+            assertThat(enabled.item(1).getTextContent()).isEqualTo("true");
+        }
+    }
+
+    @Test
+    @DisplayName("A mirror that takes the repository's place is named in the report, with what to change")
+    void reportsAMirror() {
+        KbCreatePlan.Inputs base = assembly(List.of(starterSet(), snomed()), null);
+        KbCreatePlan plan = new KbCreatePlan(new KbCreatePlan.Inputs(base.kind(), base.groupId(), base.artifactId(),
+                base.version(), null, null, base.parentVersion(), true, base.scmUrl(), base.knowledgeSources(),
+                null, null, null, null, null, base.distributionId(), base.releasesUrl(), base.snapshotsUrl(),
+                base.siteUrl(), null, null, null, base.providerVersion(), base.tinkarCoreVersion(),
+                base.rocksKbVersion(), base.rocksdbjniVersion(), base.rocksdbjniClassifier(),
+                new KbSourceRepository("ike-restricted", "https://repo/ike-restricted/",
+                        "nexus-all (https://repo/ike-public/)")));
+        String note = "Your Maven settings read nexus-all (https://repo/ike-public/) in place of ike-restricted."
+                + " If the build cannot find a knowledge source, leave ike-restricted out of that mirror:"
+                + " add !ike-restricted to its mirrorOf.";
+
+        assertThat(plan.mirrorNote()).contains(note);
+        List<String> report = plan.report("/work/my-kb");
+        assertThat(report).containsSubsequence("  Reads from:   ike-restricted https://repo/ike-restricted/",
+                "  Mirror:       " + note);
     }
 
     @Test
