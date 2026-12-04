@@ -48,6 +48,10 @@ import java.util.Optional;
  *
  * <p>The goal never fails the build. A repository it cannot read or repair
  * is logged, and the deploy that follows reports the underlying problem.
+ *
+ * <p>A repair that succeeded is reported at INFO. Only what the goal could
+ * not do is a warning: metadata it could not delete, and a repository it
+ * could not read.
  */
 @org.apache.maven.api.plugin.annotations.Mojo(name = IkeGoal.NAME_HEAL_SNAPSHOT_METADATA)
 public class HealSnapshotMetadataMojo implements Mojo {
@@ -104,18 +108,34 @@ public class HealSnapshotMetadataMojo implements Mojo {
                 Duration.ofSeconds(timeoutSeconds));
         Result result = healer.heal(URI.create(repository.url()), credentials(repository.id()),
                 project.getGroupId(), project.getArtifactId(), version);
-        report(repository, result);
+        report(log, project.getArtifactId() + ":" + version + " on " + repository.id(), result);
     }
 
-    private void report(Target repository, Result result) {
-        String where = project.getArtifactId() + ":" + project.getVersion()
-                + " on " + repository.id();
+    /**
+     * Logs what the healer found and did for one artifact.
+     *
+     * <p>A repair that succeeded is logged at INFO. The deploy that follows
+     * writes the metadata fresh, so nothing is left for a reader to do. The
+     * lines name an artifact, digests and paths, so as warnings each one was
+     * a kind of its own to a build gated on new kinds of console warning,
+     * and such a build failed for having repaired itself
+     * (IKE-Network/ike-issues#1209).
+     *
+     * <p>What could not be done stays a warning: metadata that could not be
+     * deleted, and a repository that could not be read.
+     *
+     * @param log    the log to write to
+     * @param where  the artifact and repository, as
+     *               {@code <artifact>:<version> on <repository id>}
+     * @param result what the healer found and did
+     */
+    static void report(Log log, String where, Result result) {
         switch (result.outcome()) {
             case HEALED -> {
-                log.warn("Snapshot metadata for " + where + " did not match its checksums ("
+                log.info("Snapshot metadata for " + where + " did not match its checksums ("
                         + result.detail() + "); deleted so this deploy rewrites it"
                         + " (IKE-Network/ike-issues#1107):");
-                result.deleted().forEach(path -> log.warn("  deleted " + path));
+                result.deleted().forEach(path -> log.info("  deleted " + path));
             }
             case DELETE_FAILED -> {
                 log.warn("Snapshot metadata for " + where + " does not match its checksums,"
