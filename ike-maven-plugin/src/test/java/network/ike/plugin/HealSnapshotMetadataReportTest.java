@@ -41,9 +41,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * (IKE-Network/ike-issues#1107, IKE-Network/ike-issues#1209).
  *
  * <p>Each test runs the real healer against an in-process {@link HttpServer}
- * that stores files, prints the goal's report as Maven prints a log line, and
- * hands those lines to the build report's own console collector and a ledger
- * in gate mode: the path a session takes when it ends.
+ * that stores files and takes writes, prints the goal's report as Maven
+ * prints a log line, and hands those lines to the build report's own console
+ * collector and a ledger in gate mode: the path a session takes when it ends.
  */
 class HealSnapshotMetadataReportTest {
 
@@ -59,6 +59,7 @@ class HealSnapshotMetadataReportTest {
     private final Map<String, byte[]> files = new ConcurrentHashMap<>();
     private final ConsoleLog log = new ConsoleLog();
     private volatile int readStatus = 200;
+    private volatile int putStatus = 201;
     private volatile int deleteStatus = 204;
     private HttpServer server;
     private URI repository;
@@ -80,34 +81,33 @@ class HealSnapshotMetadataReportTest {
     }
 
     @Test
-    void aRepairThatSucceededIsReportedAtInfoWithEveryFileItDeleted() {
-        String xml = interruptedDeploy("komet-app");
+    void aRepairThatSucceededIsReportedAtInfoWithEveryFileItRewrote() {
+        String xml = nexusRewrote("komet-app");
 
         Result result = healAndReport("komet-app");
 
-        assertThat(result.outcome()).isEqualTo(Outcome.HEALED);
-        assertThat(files).isEmpty();
+        assertThat(result.outcome()).isEqualTo(Outcome.CHECKSUMS_REWRITTEN);
         assertThat(log.lines).containsExactly(
-                "[INFO] Snapshot metadata for komet-app:1.0-SNAPSHOT on ike-snapshots did not match its"
-                        + " checksums (" + result.detail() + "); deleted so this deploy rewrites it"
+                "[INFO] Snapshot metadata for komet-app:1.0-SNAPSHOT on ike-snapshots did not match the"
+                        + " checksum files Maven reads (" + result.detail() + "); rewrote them to match"
                         + " (IKE-Network/ike-issues#1107):",
-                "[INFO]   deleted " + xml,
-                "[INFO]   deleted " + xml + ".sha1",
-                "[INFO]   deleted " + xml + ".md5",
-                "[INFO]   deleted " + xml + ".sha256",
-                "[INFO]   deleted " + xml + ".sha512");
-        assertThat(result.detail()).contains("sha256 stored ", "sha512 stored ");
+                "[INFO]   rewrote " + xml + ".sha1",
+                "[INFO]   rewrote " + xml + ".md5");
+        assertThat(result.detail()).contains("sha1 stored ", "md5 stored ");
+        assertThat(files.get(xml)).isEqualTo(METADATA);
+        assertThat(files.get(xml + ".sha1")).isEqualTo(digest("SHA-1", METADATA));
+        assertThat(files.get(xml + ".md5")).isEqualTo(digest("MD5", METADATA));
     }
 
     @Test
     void aBuildThatRepairsEveryArtifactGivesTheGateNothingToCount() {
         List<String> artifacts = List.of("komet-app", "komet-framework", "komet-kview");
-        artifacts.forEach(this::interruptedDeploy);
+        artifacts.forEach(this::nexusRewrote);
 
         artifacts.forEach(artifact ->
-                assertThat(healAndReport(artifact).outcome()).isEqualTo(Outcome.HEALED));
+                assertThat(healAndReport(artifact).outcome()).isEqualTo(Outcome.CHECKSUMS_REWRITTEN));
 
-        assertThat(log.lines).hasSize(6 * artifacts.size());
+        assertThat(log.lines).hasSize(3 * artifacts.size());
         ReceiptRenderer.Console console = console();
         assertThat(console.items()).isEmpty();
         assertThat(console.newKindFindings()).isEmpty();
@@ -115,8 +115,43 @@ class HealSnapshotMetadataReportTest {
     }
 
     @Test
-    void metadataThatCouldNotBeDeletedIsStillAWarningTheGateCounts() {
-        interruptedDeploy("komet-app");
+    void checksumFilesMavenDoesNotReadAreLeftAndNotReported() {
+        List<String> artifacts = List.of("komet-app", "komet-framework", "komet-kview");
+        artifacts.forEach(this::mavenWroteLast);
+        Map<String, byte[]> before = Map.copyOf(files);
+
+        artifacts.forEach(artifact ->
+                assertThat(healAndReport(artifact).outcome()).isEqualTo(Outcome.STALE_UNREAD));
+
+        assertThat(log.lines).isEmpty();
+        assertThat(files).containsExactlyInAnyOrderEntriesOf(before);
+        assertThat(gate(console()).shouldFailBuild()).isFalse();
+    }
+
+    @Test
+    void aRepairThatFellBackToDeletingIsReportedAtInfoToo() {
+        String xml = nexusRewrote("komet-app");
+        putStatus = 403;
+
+        Result result = healAndReport("komet-app");
+
+        assertThat(result.outcome()).isEqualTo(Outcome.DELETED);
+        assertThat(files).isEmpty();
+        assertThat(log.lines).containsExactly(
+                "[INFO] Snapshot metadata for komet-app:1.0-SNAPSHOT on ike-snapshots did not match the"
+                        + " checksum files Maven reads, and they could not be rewritten (" + result.detail()
+                        + "); deleted so this deploy rewrites it (IKE-Network/ike-issues#1107):",
+                "[INFO]   deleted " + xml,
+                "[INFO]   deleted " + xml + ".sha1",
+                "[INFO]   deleted " + xml + ".md5");
+        assertThat(result.detail()).contains("answered 403");
+        assertThat(gate(console()).shouldFailBuild()).isFalse();
+    }
+
+    @Test
+    void metadataThatCouldBeNeitherRepairedNorDeletedIsStillAWarningTheGateCounts() {
+        nexusRewrote("komet-app");
+        putStatus = 403;
         deleteStatus = 403;
 
         Result result = healAndReport("komet-app");
@@ -124,13 +159,13 @@ class HealSnapshotMetadataReportTest {
         assertThat(result.outcome()).isEqualTo(Outcome.DELETE_FAILED);
         assertThat(log.lines).isNotEmpty().allMatch(line -> line.startsWith("[WARNING] "));
         assertThat(log.lines.getFirst()).contains("komet-app:1.0-SNAPSHOT on ike-snapshots",
-                "could not be deleted", "answered 403");
+                "could be neither repaired nor deleted", "answered 403");
         assertThat(gate(console()).shouldFailBuild()).isTrue();
     }
 
     @Test
     void aRepositoryThatCouldNotBeReadIsStillAWarningTheGateCounts() {
-        interruptedDeploy("komet-app");
+        nexusRewrote("komet-app");
         readStatus = 500;
 
         Result result = healAndReport("komet-app");
@@ -158,13 +193,30 @@ class HealSnapshotMetadataReportTest {
     }
 
     /**
-     * Leaves an artifact's metadata as a deploy that stopped part-way left
-     * it: rewritten, with the SHA-1 and MD5 files rewritten to match and the
-     * SHA-256 and SHA-512 files still those of the earlier metadata.
+     * Leaves an artifact's metadata as the Nexus fault leaves it
+     * (IKE-Network/ike-issues#1107): the XML is the one Nexus wrote, and the
+     * SHA-1 and MD5 files are still those the deploy uploaded for its own.
      *
      * @return the metadata's path in the repository
      */
-    private String interruptedDeploy(String artifact) {
+    private String nexusRewrote(String artifact) {
+        String xml = directory(artifact) + "maven-metadata.xml";
+        files.put(xml, METADATA);
+        files.put(xml + ".sha1", digest("SHA-1", EARLIER));
+        files.put(xml + ".md5", digest("MD5", EARLIER));
+        return xml;
+    }
+
+    /**
+     * Leaves an artifact's metadata as a deploy leaves it when Nexus wrote
+     * all four checksum files earlier: Maven replaced the XML and the SHA-1
+     * and MD5 files, and the SHA-256 and SHA-512 files are still those of
+     * the earlier metadata. Maven reads neither. The Komet macOS installer
+     * builds of 2026-12-03 met this in 61 and 33 artifacts.
+     *
+     * @return the metadata's path in the repository
+     */
+    private String mavenWroteLast(String artifact) {
         String xml = directory(artifact) + "maven-metadata.xml";
         files.put(xml, METADATA);
         files.put(xml + ".sha1", digest("SHA-1", METADATA));
@@ -204,9 +256,15 @@ class HealSnapshotMetadataReportTest {
     private void handle(HttpExchange exchange) throws IOException {
         String path = exchange.getRequestURI().getPath()
                 .substring(("/repository/" + REPOSITORY_ID + "/").length());
+        byte[] sent = exchange.getRequestBody().readAllBytes();
         byte[] body = new byte[0];
         int status;
-        if ("DELETE".equals(exchange.getRequestMethod())) {
+        if ("PUT".equals(exchange.getRequestMethod())) {
+            status = putStatus;
+            if (status == 201) {
+                files.put(path, sent);
+            }
+        } else if ("DELETE".equals(exchange.getRequestMethod())) {
             status = !files.containsKey(path) ? 404 : deleteStatus;
             if (status == 204) {
                 files.remove(path);

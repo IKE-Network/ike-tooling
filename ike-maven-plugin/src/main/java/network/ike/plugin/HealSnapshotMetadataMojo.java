@@ -31,27 +31,31 @@ import org.apache.maven.api.settings.Server;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 /**
  * {@code ike:heal-snapshot-metadata} — before a snapshot deploy, repairs the
- * version's {@code maven-metadata.xml} on the deploy target when its checksum
- * sidecars no longer match it (IKE-Network/ike-issues#1160).
+ * version's {@code maven-metadata.xml} on the deploy target when a checksum
+ * sidecar Maven reads no longer matches it (IKE-Network/ike-issues#1160).
  *
  * <p>Nexus can leave that pair inconsistent after its background metadata
  * rebuild (IKE-Network/ike-issues#1107), and every later deploy of the
  * version then fails checksum validation. {@code ike-parent} binds this goal
  * to {@code before:deploy}, so the repair happens ahead of
  * {@code maven-deploy-plugin} and a plain {@code install} never reaches the
- * network. See {@link SnapshotMetadataHealer} for exactly what is read and
- * deleted.
+ * network. The repair rewrites the stale sidecars to match the metadata;
+ * it deletes the metadata only when the repository refuses that. Sidecars
+ * Maven does not read ({@code .sha256} and {@code .sha512} by default) are
+ * left alone. See {@link SnapshotMetadataHealer} for exactly what is read,
+ * written and deleted, and why.
  *
  * <p>The goal never fails the build. A repository it cannot read or repair
  * is logged, and the deploy that follows reports the underlying problem.
  *
  * <p>A repair that succeeded is reported at INFO. Only what the goal could
- * not do is a warning: metadata it could not delete, and a repository it
- * could not read.
+ * not do is a warning: metadata it could neither rewrite the sidecars of nor
+ * delete, and a repository it could not read.
  */
 @org.apache.maven.api.plugin.annotations.Mojo(name = IkeGoal.NAME_HEAL_SNAPSHOT_METADATA)
 public class HealSnapshotMetadataMojo implements Mojo {
@@ -75,6 +79,16 @@ public class HealSnapshotMetadataMojo implements Mojo {
     /** Timeout, in seconds, for each request to the repository. */
     @Parameter(property = "ike.metadata.heal.timeoutSeconds", defaultValue = "20")
     int timeoutSeconds;
+
+    /**
+     * The checksum sidecars this build's Maven reads beside downloaded
+     * metadata, as comma-separated file suffixes. Only a mismatch in one of
+     * these is repaired. The default is the resolver's default checksum
+     * algorithms; a build that sets other algorithms
+     * ({@code aether.checksums.algorithms}) names the same ones here.
+     */
+    @Parameter(property = "ike.metadata.heal.checksums", defaultValue = "sha1,md5")
+    String checksums;
 
     /** Creates this goal instance. */
     public HealSnapshotMetadataMojo() {}
@@ -105,7 +119,8 @@ public class HealSnapshotMetadataMojo implements Mojo {
                         .connectTimeout(Duration.ofSeconds(timeoutSeconds))
                         .followRedirects(HttpClient.Redirect.NORMAL)
                         .build(),
-                Duration.ofSeconds(timeoutSeconds));
+                Duration.ofSeconds(timeoutSeconds),
+                checksums == null ? SnapshotMetadataHealer.READ_BY_MAVEN : List.of(checksums.split(",")));
         Result result = healer.heal(URI.create(repository.url()), credentials(repository.id()),
                 project.getGroupId(), project.getArtifactId(), version);
         report(log, project.getArtifactId() + ":" + version + " on " + repository.id(), result);
@@ -114,15 +129,20 @@ public class HealSnapshotMetadataMojo implements Mojo {
     /**
      * Logs what the healer found and did for one artifact.
      *
-     * <p>A repair that succeeded is logged at INFO. The deploy that follows
-     * writes the metadata fresh, so nothing is left for a reader to do. The
-     * lines name an artifact, digests and paths, so as warnings each one was
-     * a kind of its own to a build gated on new kinds of console warning,
-     * and such a build failed for having repaired itself
+     * <p>A repair that succeeded is logged at INFO, whether the sidecars
+     * were rewritten or, failing that, the metadata was deleted for the
+     * deploy to write fresh. Nothing is left for a reader to do. The lines
+     * name an artifact, digests and paths, so as warnings each one was a
+     * kind of its own to a build gated on new kinds of console warning, and
+     * such a build failed for having repaired itself
      * (IKE-Network/ike-issues#1209).
      *
-     * <p>What could not be done stays a warning: metadata that could not be
-     * deleted, and a repository that could not be read.
+     * <p>Sidecars Maven does not read that disagree are logged at DEBUG:
+     * they stop nothing and nothing is done about them.
+     *
+     * <p>What could not be done stays a warning: metadata whose sidecars
+     * could not be rewritten and that could not be deleted either, and a
+     * repository that could not be read.
      *
      * @param log    the log to write to
      * @param where  the artifact and repository, as
@@ -131,15 +151,21 @@ public class HealSnapshotMetadataMojo implements Mojo {
      */
     static void report(Log log, String where, Result result) {
         switch (result.outcome()) {
-            case HEALED -> {
-                log.info("Snapshot metadata for " + where + " did not match its checksums ("
-                        + result.detail() + "); deleted so this deploy rewrites it"
+            case CHECKSUMS_REWRITTEN -> {
+                log.info("Snapshot metadata for " + where + " did not match the checksum files"
+                        + " Maven reads (" + result.detail() + "); rewrote them to match"
                         + " (IKE-Network/ike-issues#1107):");
+                result.rewritten().forEach(path -> log.info("  rewrote " + path));
+            }
+            case DELETED -> {
+                log.info("Snapshot metadata for " + where + " did not match the checksum files"
+                        + " Maven reads, and they could not be rewritten (" + result.detail()
+                        + "); deleted so this deploy rewrites it (IKE-Network/ike-issues#1107):");
                 result.deleted().forEach(path -> log.info("  deleted " + path));
             }
             case DELETE_FAILED -> {
-                log.warn("Snapshot metadata for " + where + " does not match its checksums,"
-                        + " and could not be deleted: " + result.detail());
+                log.warn("Snapshot metadata for " + where + " does not match the checksum files"
+                        + " Maven reads, and could be neither repaired nor deleted: " + result.detail());
                 log.warn("  The deploy will likely fail with 'Checksum validation failed'."
                         + " Delete the version's maven-metadata.xml and its checksum files"
                         + " on the repository by hand (IKE-Network/ike-issues#1107).");
@@ -147,7 +173,7 @@ public class HealSnapshotMetadataMojo implements Mojo {
             }
             case UNREACHABLE -> log.warn("Snapshot metadata check for " + where
                     + " could not read the repository: " + result.detail());
-            case CONSISTENT, ABSENT, NOT_A_SNAPSHOT -> log.debug("Snapshot metadata for "
+            case CONSISTENT, STALE_UNREAD, ABSENT, NOT_A_SNAPSHOT -> log.debug("Snapshot metadata for "
                     + where + ": " + result.detail());
         }
     }

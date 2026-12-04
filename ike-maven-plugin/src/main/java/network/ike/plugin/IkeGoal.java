@@ -88,10 +88,11 @@ public enum IkeGoal implements GoalRef, ConstantBackedEnum {
             "Generate the auto-managed BOM from the current dependencyManagement."),
     /** {@code ike:heal-snapshot-metadata} — repair a snapshot's inconsistent metadata before deploy (#1160). */
     HEAL_SNAPSHOT_METADATA(IkeGoal.NAME_HEAL_SNAPSHOT_METADATA, HealSnapshotMetadataMojo.class,
-            "Before a snapshot deploy, delete the version's maven-metadata.xml "
-                    + "and checksum files on the deploy target when they "
-                    + "disagree, so the deploy rewrites them (Nexus "
-                    + "metadata-rebuild fault, IKE-Network/ike-issues#1107)."),
+            "Before a snapshot deploy, rewrite the checksum files Maven reads "
+                    + "beside the version's maven-metadata.xml on the deploy "
+                    + "target when they disagree with it, so the deploy is "
+                    + "not refused (Nexus metadata-rebuild fault, "
+                    + "IKE-Network/ike-issues#1107)."),
     /** {@code ike:help} — list {@code ike:*} goals from the plugin descriptor. */
     HELP(IkeGoal.NAME_HELP, IkeHelpMojo.class,
             "List ike:* goals discovered from the plugin descriptor."),
