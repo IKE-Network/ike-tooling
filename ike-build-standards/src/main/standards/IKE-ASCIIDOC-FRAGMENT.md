@@ -244,45 +244,71 @@ explains coordinates.
 
 ### Line Breaks
 
-Write prose with semantic line breaks: each sentence starts on a line of its own, and a long
-sentence breaks again after a clause or a comma. Never wrap at a fixed column. A break never
-changes the rendered output; it changes what a diff, a blame and an annotation see.
-([Semantic Line Breaks](https://sembr.org); the Asciidoctor project recommends the same,
-one sentence per line.)
+Write prose with semantic line breaks, in the one form that the `semantic-linebreak` tool and
+Komet share (IKE-Network/ike-issues#1439). Each line is one conceptual chunk, so the history
+of a line, in git and in Komet, is the history of that chunk: it is easy to see who wrote a
+chunk and who changed it. A line break never changes the rendered output.
+([Semantic Line Breaks](https://sembr.org) is the idea; the form below is IKE's.)
+
+The form, for the text of a paragraph, a list item, an admonition or a description:
+
+1. Each sentence starts a line.
+2. A line ends after every comma, semicolon, colon and dash, whatever the length of the
+   sentence. A piece of one word joins its neighbour, and the comma between the day and the
+   year of a date ends no line.
+3. A line ends before each of these words: `and`, `or`, `nor`, `with`, `without`, `but`,
+   `because`, `although`, `though`, `unless`, `until`, `whereas`, `while`, `if`, `when`,
+   `where`, `whether`, `rather`, `which`, `who` and `whose`.
+4. A piece still longer than 72 columns breaks before a word.
+5. A footnote stays where it is, and its text follows the same rules. A hidden index term
+   between spaces has a line of its own. A hard line break (` +` at a line's end) stays.
+6. No line ends inside inline code, a link, a cross reference, an attribute reference, or
+   square brackets other than a footnote's.
+
+The lines of a passage come from its words alone. A line end the rules do not call for is
+removed, and a second run of the tool changes nothing. Never wrap at a fixed column.
 
 Why it matters here:
 
 - A sentence materialized into Komet is a vertex of its own, with its own identity, history
   and annotations; its identity comes from its words, never from where its lines break, so
-  a reflow costs a sentence nothing. A line's history is the line's: in wrapped prose a
+  a line break costs a sentence nothing. A line's history is the line's: in wrapped prose a
   one-word edit re-wraps the rest of the paragraph, and every later line is revised and loses
-  its annotations. With a sentence per line, an edit touches the lines of the sentence it
+  its annotations. With one chunk per line, an edit touches the lines of the chunks it
   changes and no other.
-- Komet's sentence editor writes this way: an edited sentence goes on a line of its own, a
-  part of it whose words survive keeps its line, and only changed text is broken anew.
+- The rules live once, in `semantic-linebreak-core`, with the reader Komet uses for a
+  document's sentences. Komet's assistant is told to write one conceptual chunk per line.
 
 Guard the line starts. AsciiDoc is line-sensitive, so no line inside a paragraph may begin
 with a token that opens structure: `=` and a space, a list marker (`*`, `-`, `.`, `1.`), `|`,
 `//`, a wholly bracketed `[...]`, a lone `+`, a delimiter, or an admonition label; and no
-joined line may read as `term::`. Keep a hard line break (` +` at a line's end) where it is.
+joined line may read as `term::`. The tool guards these itself.
 
-Existing wrapped topics are not reflowed wholesale by hand. Normalize a topic with the
-`semantic-linebreak` tool (see `IKE-INGEST.md`), as a commit of its own that changes nothing
-else, and list that commit in the repository's `.git-blame-ignore-revs` so line blame and
-Komet's line attribution pass over it.
+Existing topics are not put in the form by hand. Run the `semantic-linebreak` tool (see
+`IKE-INGEST.md`) over a repository's documents as a commit of its own that changes nothing
+else, and list that commit in the repository's `.git-blame-ignore-revs`, so line blame and
+Komet's line attribution pass over it. Once a repository is in the form, its documentation
+build puts any passage that is not into the form, and carries on; it does not fail the build.
 
 Good:
 ```asciidoc
-A working-set lease grants one machine at a time the right to write a working set.
-The lease record lives in the synced folder itself,
-so taking a lease and announcing it are the same act.
+Patient is a 58-year old female
+with a history of hypertension
+and pre-diabetes.
+She is currently taking lisinopril,
+20 mg oral tablet,
+once daily for blood pressure control,
+which she has been on for the past 2 years
+with good adherence
+and tolerability.
 ```
 
 Bad:
 ```asciidoc
-A working-set lease grants one machine at a time the right to write a
-working set. The lease record lives in the synced folder itself, so taking
-a lease and announcing it are the same act.
+Patient is a 58-year old female with a history of hypertension and pre-diabetes.
+She is currently taking lisinopril, 20 mg oral tablet, once daily for blood
+pressure control, which she has been on for the past 2 years with good adherence
+and tolerability.
 ```
 
 ### Admonitions

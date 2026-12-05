@@ -153,8 +153,10 @@ Identify its structure:
 
 ### Step 2: Normalize line structure
 
-Apply semantic line breaks to the source before any structural editing.
-Run the `semantic-linebreak` tool on every AsciiDoc file being ingested.
+Put the source in the one form of semantic line breaks
+(`IKE-ASCIIDOC-FRAGMENT.md` § "Line Breaks") before any structural
+editing: run the `semantic-linebreak` tool on every AsciiDoc file
+being ingested.
 
 If the source is not yet AsciiDoc (e.g., DocBook, Markdown, HTML),
 convert it to AsciiDoc first, then run the `semantic-linebreak` tool.
@@ -194,11 +196,24 @@ mvn -N slb:reformat "-Dfile=path/to/source.adoc" -DdryRun=true
 The `semantic-linebreak` tool modifies files in place. Use `-DdryRun=true` to preview, or
 `-DoutputFile=<file>` to write elsewhere (single-file mode only).
 
+Every run ends with one summary line in the build log:
+
+```
+[INFO] 12 of 14 file(s) put in the form; 96 of 131 passage(s) of prose changed.
+```
+
+A dry run says `are not in the form` and `would change` instead. When
+some passages are left as they are, the same line says how many and
+why. **No summary line means the goal did not run** — check the
+command before going on (IKE-Network/ike-issues#1333).
+
 #### Why normalize before decomposition
 
-Semantic line breaks place newlines at logical boundaries — sentences,
-em-dashes, semicolons, colons, and comma+conjunction joints. This
-normalization must happen **before** decomposition because:
+The form puts each conceptual chunk on a line of its own: each
+sentence starts a line, and a line ends after every comma, semicolon,
+colon and dash, and before connecting words such as `and`, `or`,
+`with`, `which` and `when`. This normalization must happen **before**
+decomposition because:
 
 - **Decomposition splits** become line-range operations instead of
   mid-line edits, eliminating copy-paste truncation errors.
@@ -209,16 +224,23 @@ normalization must happen **before** decomposition because:
 - **Granularity estimation** against the 500–5000 character bounds is
   easier when each line is a semantic unit.
 
-The `semantic-linebreak` tool only modifies paragraph blocks identified by the AsciidoctorJ
-AST. Source listings, diagrams, tables, and all other block types are
-preserved unchanged.
+Asciidoctor decides what is prose. The `semantic-linebreak` tool
+changes a paragraph, a list item's text, an admonition paragraph or a
+description only when Asciidoctor names it and its text is exactly the
+file's lines, and Komet's reader takes the same lines for one passage.
+Listings, literals, diagrams, tables, passthroughs, structured blocks
+such as ANF statements, `[%hardbreaks]` paragraphs and reference
+entries are left as they are. After the change Asciidoctor renders the
+file again, and a change after which the file renders differently is
+given back, so what a reader sees never changes.
 
 #### Re-normalize after authoring
 
 Run the `semantic-linebreak` tool again after Step 5 (Place) on any files authored or
 substantially edited during ingestion — fragment files, assembly
 documents, and updated `index.adoc` previews. This ensures all
-committed AsciiDoc follows uniform line structure.
+committed AsciiDoc follows uniform line structure. A file already in
+the form is left as it is.
 
 ### Step 3: Decompose
 
