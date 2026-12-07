@@ -1,6 +1,6 @@
 ---
-date_published: 2026-11-30
-date_modified: 2026-11-30
+date_published: 2026-12-06
+date_modified: 2026-12-06
 canonical_url: https://ike.network/ike-tooling/ike-workspace-model/summary.html
 ---
 
@@ -27,6 +27,6 @@ canonical_url: https://ike.network/ike-tooling/ike-workspace-model/summary.html
 | --- | --- |
 | GroupId | network.ike.tooling |
 | ArtifactId | ike-workspace-model |
-| Version | 284 |
+| Version | 285 |
 | Type | jar |
 | Java Version | 25 |

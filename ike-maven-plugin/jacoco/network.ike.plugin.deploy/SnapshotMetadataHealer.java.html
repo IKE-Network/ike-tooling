@@ -26,10 +26,14 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Repairs a snapshot version's {@code maven-metadata.xml} whose checksum
@@ -39,58 +43,99 @@ import java.util.Optional;
  * &lt;p&gt;Nexus rebuilds metadata in the background after a deploy and can
  * rewrite a version's {@code maven-metadata.xml} without writing a matching
  * {@code .sha1} (IKE-Network/ike-issues#1107). The next deploy of that
- * version downloads the pair, fails checksum validation, and stops; nothing
- * on the client side repairs it. Deleting the metadata and its sidecars lets
- * that deploy write them fresh, because the metadata is derived from the
- * version's files and carries nothing of its own.
+ * version downloads the pair, fails checksum validation under Maven 4's
+ * default checksum policy, and stops; nothing on the client side repairs it.
+ *
+ * &lt;p&gt;&lt;strong&gt;What counts as broken.&lt;/strong&gt; Maven reads only some of the
+ * sidecars: {@code .sha1}, and {@code .md5} when there is no {@code .sha1}
+ * (the resolver's default checksum algorithms). Nexus also writes
+ * {@code .sha256} and {@code .sha512} when it rewrites metadata, and Maven
+ * neither reads nor replaces those. After a deploy that Nexus does not
+ * rewrite they are stale, they stay stale, and they stop nothing. The healer
+ * therefore acts only when a sidecar &lt;em&gt;Maven reads&lt;/em&gt; disagrees with the
+ * XML. Sidecars Maven does not read are reported as
+ * {@link Outcome#STALE_UNREAD} and left as they are: the deploy that follows
+ * would make them stale again whatever was done to them.
+ *
+ * &lt;p&gt;&lt;strong&gt;How it repairs.&lt;/strong&gt; It rewrites each disagreeing sidecar
+ * Maven reads with the digest of the XML the repository serves, then reads
+ * the pair again to see that it holds. The XML is whatever Nexus last wrote
+ * and is valid; only the checksum beside it is out of date. Nothing is
+ * deleted, so the version is never without metadata, and the repository does
+ * far less work than for a delete: on 2026-12-03 a build that deleted the
+ * metadata of 61 artifacts while it deployed in parallel left Nexus without
+ * database connections for half a minute at a time.
+ *
+ * &lt;p&gt;Deleting the metadata and its sidecars, so the deploy writes them
+ * fresh, is kept as the fallback for a repository that refuses the rewrite
+ * or keeps changing the metadata underneath it.
  *
  * &lt;p&gt;The healer touches only {@code &lt;group&gt;/&lt;artifact&gt;/&lt;version&gt;/maven-metadata.xml}
  * and its {@code .sha1}, {@code .md5}, {@code .sha256} and {@code .sha512}
- * sidecars, only for a {@code -SNAPSHOT} version, and only when a sidecar
- * that is present disagrees with the XML. Artifacts and release versions
- * are never touched. A repository that cannot be read is reported and left
- * to the deploy, which reports the underlying problem itself.
+ * sidecars, only for a {@code -SNAPSHOT} version. Artifacts and release
+ * versions are never touched. A repository that cannot be read is reported
+ * and left to the deploy, which reports the underlying problem itself.
  */
 public final class SnapshotMetadataHealer {
 
     /** The metadata file this healer checks. */
     static final String METADATA = &quot;maven-metadata.xml&quot;;
 
+    /**
+     * The sidecars Maven reads beside downloaded metadata unless a build
+     * configures other checksum algorithms, as file suffixes without the dot.
+     */
+<span class="fc" id="L88">    public static final List&lt;String&gt; READ_BY_MAVEN = List.of(&quot;sha1&quot;, &quot;md5&quot;);</span>
+
+    /** How many times the sidecars are rewritten before falling back to a delete. */
+    private static final int REWRITES = 2;
+
     /** What the healer found and did for one version. */
-<span class="fc" id="L60">    public enum Outcome {</span>
+<span class="fc" id="L94">    public enum Outcome {</span>
         /** The version is not a snapshot; nothing was read. */
-<span class="fc" id="L62">        NOT_A_SNAPSHOT,</span>
+<span class="fc" id="L96">        NOT_A_SNAPSHOT,</span>
         /** No metadata yet: the version was never deployed, or it was cleaned up. */
-<span class="fc" id="L64">        ABSENT,</span>
+<span class="fc" id="L98">        ABSENT,</span>
         /** The metadata matches every checksum sidecar present, or none is present. */
-<span class="fc" id="L66">        CONSISTENT,</span>
-        /** A sidecar disagreed; the metadata and its sidecars were deleted. */
-<span class="fc" id="L68">        HEALED,</span>
-        /** A sidecar disagreed, but the metadata could not be deleted. */
-<span class="fc" id="L70">        DELETE_FAILED,</span>
+<span class="fc" id="L100">        CONSISTENT,</span>
+        /** Only sidecars Maven does not read disagree; nothing was changed. */
+<span class="fc" id="L102">        STALE_UNREAD,</span>
+        /** A sidecar Maven reads disagreed; those sidecars were rewritten to match the metadata. */
+<span class="fc" id="L104">        CHECKSUMS_REWRITTEN,</span>
+        /** The sidecars could not be rewritten; the metadata and its sidecars were deleted. */
+<span class="fc" id="L106">        DELETED,</span>
+        /** The sidecars could not be rewritten, and the metadata could not be deleted. */
+<span class="fc" id="L108">        DELETE_FAILED,</span>
         /** The repository could not be read; the deploy reports why. */
-<span class="fc" id="L72">        UNREACHABLE</span>
+<span class="fc" id="L110">        UNREACHABLE</span>
     }
 
     /**
      * The result for one version.
      *
-     * @param outcome what was found and done
-     * @param detail  a one-line explanation for the build log
-     * @param deleted the repository-relative paths deleted, in order
+     * @param outcome   what was found and done
+     * @param detail    a one-line explanation for the build log
+     * @param rewritten the repository-relative paths of the sidecars rewritten, in order
+     * @param deleted   the repository-relative paths deleted, in order
      */
-    public record Result(Outcome outcome, String detail, List&lt;String&gt; deleted) {
+    public record Result(Outcome outcome, String detail, List&lt;String&gt; rewritten, List&lt;String&gt; deleted) {
 
         /**
-         * Creates a result, copying {@code deleted}.
+         * Creates a result, copying {@code rewritten} and {@code deleted}.
          *
-         * @param outcome what was found and done
-         * @param detail  a one-line explanation for the build log
-         * @param deleted the repository-relative paths deleted
+         * @param outcome   what was found and done
+         * @param detail    a one-line explanation for the build log
+         * @param rewritten the repository-relative paths of the sidecars rewritten
+         * @param deleted   the repository-relative paths deleted
          */
-<span class="fc" id="L91">        public Result {</span>
-<span class="fc" id="L92">            deleted = List.copyOf(deleted);</span>
-<span class="fc" id="L93">        }</span>
+<span class="fc" id="L131">        public Result {</span>
+<span class="fc" id="L132">            rewritten = List.copyOf(rewritten);</span>
+<span class="fc" id="L133">            deleted = List.copyOf(deleted);</span>
+<span class="fc" id="L134">        }</span>
+
+        private static Result of(Outcome outcome, String detail) {
+<span class="fc" id="L137">            return new Result(outcome, detail, List.of(), List.of());</span>
+        }
     }
 
     /**
@@ -100,32 +145,51 @@ public final class SnapshotMetadataHealer {
      * @param username the user name
      * @param password the password
      */
-<span class="fc" id="L103">    public record Credentials(String username, String password) {</span>
+<span class="fc" id="L148">    public record Credentials(String username, String password) {</span>
 
         /** @return the value of an HTTP {@code Authorization} header for Basic auth */
         String header() {
-<span class="fc" id="L107">            String pair = username + &quot;:&quot; + password;</span>
-<span class="fc" id="L108">            return &quot;Basic &quot; + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8));</span>
+<span class="fc" id="L152">            String pair = username + &quot;:&quot; + password;</span>
+<span class="fc" id="L153">            return &quot;Basic &quot; + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8));</span>
         }
     }
 
     private final HttpClient client;
     private final Duration timeout;
+    private final Set&lt;Checksum&gt; readByMaven;
 
     /**
-     * Creates a healer.
+     * Creates a healer for a Maven that reads the default sidecars,
+     * {@link #READ_BY_MAVEN}.
      *
      * @param client  the HTTP client to reach the repository with
      * @param timeout the timeout for each request
      */
-<span class="fc" id="L121">    public SnapshotMetadataHealer(HttpClient client, Duration timeout) {</span>
-<span class="fc" id="L122">        this.client = client;</span>
-<span class="fc" id="L123">        this.timeout = timeout;</span>
-<span class="fc" id="L124">    }</span>
+    public SnapshotMetadataHealer(HttpClient client, Duration timeout) {
+<span class="fc" id="L169">        this(client, timeout, READ_BY_MAVEN);</span>
+<span class="fc" id="L170">    }</span>
+
+    /**
+     * Creates a healer.
+     *
+     * @param client      the HTTP client to reach the repository with
+     * @param timeout     the timeout for each request
+     * @param readByMaven the sidecars the build's Maven reads, as file suffixes
+     *                    without the dot ({@code sha1}, {@code md5},
+     *                    {@code sha256}, {@code sha512}); names that are none
+     *                    of these are ignored, and when none is left the
+     *                    default {@link #READ_BY_MAVEN} applies
+     */
+<span class="fc" id="L183">    public SnapshotMetadataHealer(HttpClient client, Duration timeout, Collection&lt;String&gt; readByMaven) {</span>
+<span class="fc" id="L184">        this.client = client;</span>
+<span class="fc" id="L185">        this.timeout = timeout;</span>
+<span class="fc" id="L186">        Set&lt;Checksum&gt; named = Checksum.named(readByMaven);</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        this.readByMaven = named.isEmpty() ? Checksum.named(READ_BY_MAVEN) : named;</span>
+<span class="fc" id="L188">    }</span>
 
     /**
      * Checks one version's metadata and repairs it when a checksum sidecar
-     * disagrees with it.
+     * Maven reads disagrees with it.
      *
      * @param repository  the deploy repository's base URL
      * @param credentials the repository credentials, or empty to send none
@@ -136,86 +200,172 @@ public final class SnapshotMetadataHealer {
      */
     public Result heal(URI repository, Optional&lt;Credentials&gt; credentials,
                        String groupId, String artifactId, String version) {
-<span class="fc bfc" id="L139" title="All 2 branches covered.">        if (!version.endsWith(&quot;-SNAPSHOT&quot;)) {</span>
-<span class="fc" id="L140">            return new Result(Outcome.NOT_A_SNAPSHOT, version + &quot; is not a snapshot&quot;, List.of());</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        if (!version.endsWith(&quot;-SNAPSHOT&quot;)) {</span>
+<span class="fc" id="L204">            return Result.of(Outcome.NOT_A_SNAPSHOT, version + &quot; is not a snapshot&quot;);</span>
         }
-<span class="fc" id="L142">        String directory = groupId.replace('.', '/') + &quot;/&quot; + artifactId + &quot;/&quot; + version + &quot;/&quot;;</span>
-<span class="fc" id="L143">        String metadataPath = directory + METADATA;</span>
+<span class="fc" id="L206">        String directory = groupId.replace('.', '/') + &quot;/&quot; + artifactId + &quot;/&quot; + version + &quot;/&quot;;</span>
+<span class="fc" id="L207">        String metadataPath = directory + METADATA;</span>
+<span class="fc" id="L208">        List&lt;String&gt; rewritten = new ArrayList&lt;&gt;();</span>
         try {
-<span class="fc" id="L145">            HttpResponse&lt;byte[]&gt; metadata = send(repository, metadataPath, &quot;GET&quot;, credentials);</span>
-<span class="fc bfc" id="L146" title="All 2 branches covered.">            if (metadata.statusCode() == 404) {</span>
-<span class="fc" id="L147">                return new Result(Outcome.ABSENT, metadataPath + &quot; does not exist yet&quot;, List.of());</span>
-            }
-<span class="fc bfc" id="L149" title="All 2 branches covered.">            if (metadata.statusCode() != 200) {</span>
-<span class="fc" id="L150">                return new Result(Outcome.UNREACHABLE,</span>
-<span class="fc" id="L151">                        &quot;GET &quot; + metadataPath + &quot; answered &quot; + metadata.statusCode(), List.of());</span>
-            }
-<span class="fc" id="L153">            List&lt;String&gt; mismatches = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L154" title="All 2 branches covered.">            for (Checksum checksum : Checksum.values()) {</span>
-<span class="fc" id="L155">                HttpResponse&lt;byte[]&gt; sidecar =</span>
-<span class="fc" id="L156">                        send(repository, metadataPath + checksum.suffix, &quot;GET&quot;, credentials);</span>
-<span class="fc bfc" id="L157" title="All 2 branches covered.">                if (sidecar.statusCode() == 404) {</span>
-<span class="fc" id="L158">                    continue;</span>
+<span class="fc" id="L210">            String mismatch = null;</span>
+            String obstacle;
+<span class="fc" id="L212">            for (int rewrites = 0; ; rewrites++) {</span>
+<span class="fc" id="L213">                Reading reading = read(repository, credentials, metadataPath);</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">                if (reading.stopped() != null) {</span>
+<span class="fc" id="L215">                    Result stopped = reading.stopped();</span>
+<span class="fc" id="L216">                    return new Result(stopped.outcome(), stopped.detail(), rewritten, List.of());</span>
                 }
-<span class="pc bpc" id="L160" title="1 of 2 branches missed.">                if (sidecar.statusCode() != 200) {</span>
-<span class="nc" id="L161">                    return new Result(Outcome.UNREACHABLE, &quot;GET &quot; + metadataPath + checksum.suffix</span>
-<span class="nc" id="L162">                            + &quot; answered &quot; + sidecar.statusCode(), List.of());</span>
+<span class="fc" id="L218">                List&lt;Stale&gt; blocking = reading.stale().stream()</span>
+<span class="fc" id="L219">                        .filter(stale -&gt; readByMaven.contains(stale.checksum()))</span>
+<span class="fc" id="L220">                        .toList();</span>
+<span class="fc bfc" id="L221" title="All 2 branches covered.">                if (blocking.isEmpty()) {</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">                    if (mismatch != null) {</span>
+<span class="fc" id="L223">                        return new Result(Outcome.CHECKSUMS_REWRITTEN, mismatch, rewritten, List.of());</span>
+                    }
+<span class="fc bfc" id="L225" title="All 2 branches covered.">                    if (reading.stale().isEmpty()) {</span>
+<span class="fc" id="L226">                        return Result.of(Outcome.CONSISTENT, metadataPath + &quot; matches its checksums&quot;);</span>
+                    }
+<span class="fc" id="L228">                    return Result.of(Outcome.STALE_UNREAD, &quot;only checksum files Maven does not read disagree (&quot;</span>
+<span class="fc" id="L229">                            + describe(reading.stale()) + &quot;); left as they are&quot;);</span>
                 }
-<span class="fc" id="L164">                String stored = storedDigest(sidecar.body());</span>
-<span class="fc" id="L165">                String actual = checksum.of(metadata.body());</span>
-<span class="fc bfc" id="L166" title="All 2 branches covered.">                if (!actual.equals(stored)) {</span>
-<span class="fc" id="L167">                    mismatches.add(checksum.suffix.substring(1) + &quot; stored &quot; + abbreviate(stored)</span>
-<span class="fc" id="L168">                            + &quot;, actual &quot; + abbreviate(actual));</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">                if (mismatch == null) {</span>
+<span class="fc" id="L232">                    mismatch = describe(blocking);</span>
+                }
+<span class="fc bfc" id="L234" title="All 2 branches covered.">                if (rewrites == REWRITES) {</span>
+<span class="fc" id="L235">                    obstacle = &quot;the checksum files disagreed again after &quot; + REWRITES</span>
+                            + &quot; rewrites, so something else is writing the metadata&quot;;
+<span class="fc" id="L237">                    break;</span>
+                }
+<span class="fc" id="L239">                obstacle = rewrite(repository, credentials, metadataPath, blocking, rewritten);</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">                if (obstacle != null) {</span>
+<span class="fc" id="L241">                    break;</span>
                 }
             }
-<span class="fc bfc" id="L171" title="All 2 branches covered.">            if (mismatches.isEmpty()) {</span>
-<span class="fc" id="L172">                return new Result(Outcome.CONSISTENT, metadataPath + &quot; matches its checksums&quot;,</span>
-<span class="fc" id="L173">                        List.of());</span>
-            }
-<span class="fc" id="L175">            return delete(repository, credentials, metadataPath, String.join(&quot;; &quot;, mismatches));</span>
-<span class="fc" id="L176">        } catch (IOException e) {</span>
-<span class="fc" id="L177">            return new Result(Outcome.UNREACHABLE,</span>
-<span class="fc" id="L178">                    &quot;could not read &quot; + metadataPath + &quot;: &quot; + e.getMessage(), List.of());</span>
-<span class="nc" id="L179">        } catch (InterruptedException e) {</span>
-<span class="nc" id="L180">            Thread.currentThread().interrupt();</span>
-<span class="nc" id="L181">            return new Result(Outcome.UNREACHABLE,</span>
-<span class="nc" id="L182">                    &quot;interrupted reading &quot; + metadataPath, List.of());</span>
+<span class="fc" id="L244">            return delete(repository, credentials, metadataPath, mismatch + &quot;; &quot; + obstacle, rewritten);</span>
+<span class="fc" id="L245">        } catch (IOException e) {</span>
+<span class="fc" id="L246">            return new Result(Outcome.UNREACHABLE,</span>
+<span class="fc" id="L247">                    &quot;could not read &quot; + metadataPath + &quot;: &quot; + e.getMessage(), rewritten, List.of());</span>
+<span class="nc" id="L248">        } catch (InterruptedException e) {</span>
+<span class="nc" id="L249">            Thread.currentThread().interrupt();</span>
+<span class="nc" id="L250">            return new Result(Outcome.UNREACHABLE,</span>
+<span class="nc" id="L251">                    &quot;interrupted reading &quot; + metadataPath, rewritten, List.of());</span>
         }
     }
 
-    private Result delete(URI repository, Optional&lt;Credentials&gt; credentials, String metadataPath,
-                          String mismatch) throws IOException, InterruptedException {
-<span class="fc" id="L188">        List&lt;String&gt; deleted = new ArrayList&lt;&gt;();</span>
-<span class="fc" id="L189">        List&lt;String&gt; targets = new ArrayList&lt;&gt;();</span>
-<span class="fc" id="L190">        targets.add(metadataPath);</span>
-<span class="fc bfc" id="L191" title="All 2 branches covered.">        for (Checksum checksum : Checksum.values()) {</span>
-<span class="fc" id="L192">            targets.add(metadataPath + checksum.suffix);</span>
+    /**
+     * One reading of the metadata and its sidecars.
+     *
+     * @param stopped the result to return at once, when the metadata is absent
+     *                or the repository could not be read; otherwise null
+     * @param stale   the sidecars present that disagree with the metadata
+     */
+<span class="fc" id="L262">    private record Reading(Result stopped, List&lt;Stale&gt; stale) {}</span>
+
+    /**
+     * A sidecar that disagrees with the metadata.
+     *
+     * @param checksum which sidecar
+     * @param stored   the digest the sidecar holds
+     * @param actual   the digest of the metadata the repository serves
+     */
+<span class="fc" id="L271">    private record Stale(Checksum checksum, String stored, String actual) {}</span>
+
+    private Reading read(URI repository, Optional&lt;Credentials&gt; credentials, String metadataPath)
+            throws IOException, InterruptedException {
+<span class="fc" id="L275">        HttpResponse&lt;byte[]&gt; metadata = send(repository, metadataPath, &quot;GET&quot;, credentials);</span>
+<span class="fc bfc" id="L276" title="All 2 branches covered.">        if (metadata.statusCode() == 404) {</span>
+<span class="fc" id="L277">            return new Reading(Result.of(Outcome.ABSENT, metadataPath + &quot; does not exist yet&quot;), List.of());</span>
         }
-<span class="fc bfc" id="L194" title="All 2 branches covered.">        for (String target : targets) {</span>
-<span class="fc" id="L195">            int status = send(repository, target, &quot;DELETE&quot;, credentials).statusCode();</span>
-<span class="pc bpc" id="L196" title="2 of 6 branches missed.">            if (status == 200 || status == 202 || status == 204) {</span>
-<span class="fc" id="L197">                deleted.add(target);</span>
-<span class="fc bfc" id="L198" title="All 2 branches covered.">            } else if (status != 404) {</span>
-<span class="fc" id="L199">                return new Result(Outcome.DELETE_FAILED, mismatch + &quot;; DELETE &quot; + target</span>
-                        + &quot; answered &quot; + status, deleted);
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        if (metadata.statusCode() != 200) {</span>
+<span class="fc" id="L280">            return new Reading(Result.of(Outcome.UNREACHABLE,</span>
+<span class="fc" id="L281">                    &quot;GET &quot; + metadataPath + &quot; answered &quot; + metadata.statusCode()), List.of());</span>
+        }
+<span class="fc" id="L283">        List&lt;Stale&gt; stale = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">        for (Checksum checksum : Checksum.values()) {</span>
+<span class="fc" id="L285">            HttpResponse&lt;byte[]&gt; sidecar =</span>
+<span class="fc" id="L286">                    send(repository, metadataPath + checksum.suffix, &quot;GET&quot;, credentials);</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">            if (sidecar.statusCode() == 404) {</span>
+<span class="fc" id="L288">                continue;</span>
             }
-<span class="fc" id="L202">        }</span>
-<span class="fc" id="L203">        return new Result(Outcome.HEALED, mismatch, deleted);</span>
+<span class="pc bpc" id="L290" title="1 of 2 branches missed.">            if (sidecar.statusCode() != 200) {</span>
+<span class="nc" id="L291">                return new Reading(Result.of(Outcome.UNREACHABLE, &quot;GET &quot; + metadataPath + checksum.suffix</span>
+<span class="nc" id="L292">                        + &quot; answered &quot; + sidecar.statusCode()), List.of());</span>
+            }
+<span class="fc" id="L294">            String stored = storedDigest(sidecar.body());</span>
+<span class="fc" id="L295">            String actual = checksum.of(metadata.body());</span>
+<span class="fc bfc" id="L296" title="All 2 branches covered.">            if (!actual.equals(stored)) {</span>
+<span class="fc" id="L297">                stale.add(new Stale(checksum, stored, actual));</span>
+            }
+        }
+<span class="fc" id="L300">        return new Reading(null, stale);</span>
+    }
+
+    /**
+     * Writes each stale sidecar with the digest of the metadata.
+     *
+     * @return null when every sidecar was written; otherwise what the
+     *         repository answered to the write it refused
+     */
+    private String rewrite(URI repository, Optional&lt;Credentials&gt; credentials, String metadataPath,
+                           List&lt;Stale&gt; stale, List&lt;String&gt; rewritten) throws IOException, InterruptedException {
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        for (Stale sidecar : stale) {</span>
+<span class="fc" id="L312">            String target = metadataPath + sidecar.checksum().suffix;</span>
+<span class="fc" id="L313">            HttpRequest.Builder request = HttpRequest.newBuilder(resolve(repository, target))</span>
+<span class="fc" id="L314">                    .timeout(timeout)</span>
+<span class="fc" id="L315">                    .header(&quot;Content-Type&quot;, &quot;text/plain&quot;)</span>
+<span class="fc" id="L316">                    .PUT(HttpRequest.BodyPublishers.ofString(sidecar.actual(), StandardCharsets.US_ASCII));</span>
+<span class="fc" id="L317">            credentials.ifPresent(c -&gt; request.header(&quot;Authorization&quot;, c.header()));</span>
+<span class="fc" id="L318">            int status = client.send(request.build(), HttpResponse.BodyHandlers.discarding()).statusCode();</span>
+<span class="pc bpc" id="L319" title="2 of 6 branches missed.">            if (status != 200 &amp;&amp; status != 201 &amp;&amp; status != 204) {</span>
+<span class="fc" id="L320">                return &quot;PUT &quot; + target + &quot; answered &quot; + status;</span>
+            }
+<span class="fc bfc" id="L322" title="All 2 branches covered.">            if (!rewritten.contains(target)) {</span>
+<span class="fc" id="L323">                rewritten.add(target);</span>
+            }
+<span class="fc" id="L325">        }</span>
+<span class="fc" id="L326">        return null;</span>
+    }
+
+    private Result delete(URI repository, Optional&lt;Credentials&gt; credentials, String metadataPath,
+                          String why, List&lt;String&gt; rewritten) throws IOException, InterruptedException {
+<span class="fc" id="L331">        List&lt;String&gt; deleted = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L332">        List&lt;String&gt; targets = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L333">        targets.add(metadataPath);</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">        for (Checksum checksum : Checksum.values()) {</span>
+<span class="fc" id="L335">            targets.add(metadataPath + checksum.suffix);</span>
+        }
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        for (String target : targets) {</span>
+<span class="fc" id="L338">            int status = send(repository, target, &quot;DELETE&quot;, credentials).statusCode();</span>
+<span class="pc bpc" id="L339" title="2 of 6 branches missed.">            if (status == 200 || status == 202 || status == 204) {</span>
+<span class="fc" id="L340">                deleted.add(target);</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">            } else if (status != 404) {</span>
+<span class="fc" id="L342">                return new Result(Outcome.DELETE_FAILED, why + &quot;; DELETE &quot; + target</span>
+                        + &quot; answered &quot; + status, rewritten, deleted);
+            }
+<span class="fc" id="L345">        }</span>
+<span class="fc" id="L346">        return new Result(Outcome.DELETED, why, rewritten, deleted);</span>
     }
 
     private HttpResponse&lt;byte[]&gt; send(URI repository, String path, String method,
                                       Optional&lt;Credentials&gt; credentials)
             throws IOException, InterruptedException {
-<span class="fc" id="L209">        HttpRequest.Builder request = HttpRequest.newBuilder(resolve(repository, path))</span>
-<span class="fc" id="L210">                .timeout(timeout)</span>
-<span class="fc" id="L211">                .method(method, HttpRequest.BodyPublishers.noBody());</span>
-<span class="fc" id="L212">        credentials.ifPresent(c -&gt; request.header(&quot;Authorization&quot;, c.header()));</span>
-<span class="fc" id="L213">        return client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());</span>
+<span class="fc" id="L352">        HttpRequest.Builder request = HttpRequest.newBuilder(resolve(repository, path))</span>
+<span class="fc" id="L353">                .timeout(timeout)</span>
+<span class="fc" id="L354">                .method(method, HttpRequest.BodyPublishers.noBody());</span>
+<span class="fc" id="L355">        credentials.ifPresent(c -&gt; request.header(&quot;Authorization&quot;, c.header()));</span>
+<span class="fc" id="L356">        return client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());</span>
     }
 
     private static URI resolve(URI repository, String path) {
-<span class="fc" id="L217">        String base = repository.toString();</span>
-<span class="fc bfc" id="L218" title="All 2 branches covered.">        return URI.create(base.endsWith(&quot;/&quot;) ? base + path : base + &quot;/&quot; + path);</span>
+<span class="fc" id="L360">        String base = repository.toString();</span>
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        return URI.create(base.endsWith(&quot;/&quot;) ? base + path : base + &quot;/&quot; + path);</span>
+    }
+
+    private static String describe(List&lt;Stale&gt; stale) {
+<span class="fc" id="L365">        return stale.stream()</span>
+<span class="fc" id="L366">                .map(sidecar -&gt; sidecar.checksum().suffix.substring(1) + &quot; stored &quot;</span>
+<span class="fc" id="L367">                        + abbreviate(sidecar.stored()) + &quot;, actual &quot; + abbreviate(sidecar.actual()))</span>
+<span class="fc" id="L368">                .collect(Collectors.joining(&quot;; &quot;));</span>
     }
 
     /**
@@ -223,44 +373,58 @@ public final class SnapshotMetadataHealer {
      * lower case. Sidecars written as {@code &lt;digest&gt;  &lt;file name&gt;} parse too.
      */
     static String storedDigest(byte[] sidecar) {
-<span class="fc" id="L226">        String text = new String(sidecar, StandardCharsets.US_ASCII).strip();</span>
-<span class="fc" id="L227">        int space = indexOfWhitespace(text);</span>
-<span class="fc bfc" id="L228" title="All 2 branches covered.">        return (space &lt; 0 ? text : text.substring(0, space)).toLowerCase(Locale.ROOT);</span>
+<span class="fc" id="L376">        String text = new String(sidecar, StandardCharsets.US_ASCII).strip();</span>
+<span class="fc" id="L377">        int space = indexOfWhitespace(text);</span>
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        return (space &lt; 0 ? text : text.substring(0, space)).toLowerCase(Locale.ROOT);</span>
     }
 
     private static int indexOfWhitespace(String text) {
-<span class="fc bfc" id="L232" title="All 2 branches covered.">        for (int i = 0; i &lt; text.length(); i++) {</span>
-<span class="fc bfc" id="L233" title="All 2 branches covered.">            if (Character.isWhitespace(text.charAt(i))) {</span>
-<span class="fc" id="L234">                return i;</span>
+<span class="fc bfc" id="L382" title="All 2 branches covered.">        for (int i = 0; i &lt; text.length(); i++) {</span>
+<span class="fc bfc" id="L383" title="All 2 branches covered.">            if (Character.isWhitespace(text.charAt(i))) {</span>
+<span class="fc" id="L384">                return i;</span>
             }
         }
-<span class="fc" id="L237">        return -1;</span>
+<span class="fc" id="L387">        return -1;</span>
     }
 
     private static String abbreviate(String digest) {
-<span class="pc bpc" id="L241" title="1 of 2 branches missed.">        return digest.length() &gt; 8 ? digest.substring(0, 8) + &quot;…&quot; : digest;</span>
+<span class="pc bpc" id="L391" title="1 of 2 branches missed.">        return digest.length() &gt; 8 ? digest.substring(0, 8) + &quot;…&quot; : digest;</span>
     }
 
     /** The checksum sidecars that are compared with the metadata. */
-<span class="fc" id="L245">    private enum Checksum {</span>
-<span class="fc" id="L246">        SHA1(&quot;.sha1&quot;, &quot;SHA-1&quot;),</span>
-<span class="fc" id="L247">        MD5(&quot;.md5&quot;, &quot;MD5&quot;),</span>
-<span class="fc" id="L248">        SHA256(&quot;.sha256&quot;, &quot;SHA-256&quot;),</span>
-<span class="fc" id="L249">        SHA512(&quot;.sha512&quot;, &quot;SHA-512&quot;);</span>
+<span class="fc" id="L395">    private enum Checksum {</span>
+<span class="fc" id="L396">        SHA1(&quot;.sha1&quot;, &quot;SHA-1&quot;),</span>
+<span class="fc" id="L397">        MD5(&quot;.md5&quot;, &quot;MD5&quot;),</span>
+<span class="fc" id="L398">        SHA256(&quot;.sha256&quot;, &quot;SHA-256&quot;),</span>
+<span class="fc" id="L399">        SHA512(&quot;.sha512&quot;, &quot;SHA-512&quot;);</span>
 
         private final String suffix;
         private final String algorithm;
 
-<span class="fc" id="L254">        Checksum(String suffix, String algorithm) {</span>
-<span class="fc" id="L255">            this.suffix = suffix;</span>
-<span class="fc" id="L256">            this.algorithm = algorithm;</span>
-<span class="fc" id="L257">        }</span>
+<span class="fc" id="L404">        Checksum(String suffix, String algorithm) {</span>
+<span class="fc" id="L405">            this.suffix = suffix;</span>
+<span class="fc" id="L406">            this.algorithm = algorithm;</span>
+<span class="fc" id="L407">        }</span>
+
+        /** The sidecars named by file suffix, with or without the dot, in any case. */
+        static Set&lt;Checksum&gt; named(Collection&lt;String&gt; suffixes) {
+<span class="fc" id="L411">            Set&lt;Checksum&gt; named = EnumSet.noneOf(Checksum.class);</span>
+<span class="fc bfc" id="L412" title="All 2 branches covered.">            for (String suffix : suffixes) {</span>
+<span class="fc" id="L413">                String wanted = suffix.strip().toLowerCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L414" title="All 2 branches covered.">                for (Checksum checksum : values()) {</span>
+<span class="fc bfc" id="L415" title="All 4 branches covered.">                    if (checksum.suffix.equals(wanted) || checksum.suffix.substring(1).equals(wanted)) {</span>
+<span class="fc" id="L416">                        named.add(checksum);</span>
+                    }
+                }
+<span class="fc" id="L419">            }</span>
+<span class="fc" id="L420">            return named;</span>
+        }
 
         String of(byte[] content) {
             try {
-<span class="fc" id="L261">                return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(content));</span>
-<span class="nc" id="L262">            } catch (NoSuchAlgorithmException e) {</span>
-<span class="nc" id="L263">                throw new IllegalStateException(algorithm + &quot; is a required JDK algorithm&quot;, e);</span>
+<span class="fc" id="L425">                return HexFormat.of().formatHex(MessageDigest.getInstance(algorithm).digest(content));</span>
+<span class="nc" id="L426">            } catch (NoSuchAlgorithmException e) {</span>
+<span class="nc" id="L427">                throw new IllegalStateException(algorithm + &quot; is a required JDK algorithm&quot;, e);</span>
             }
         }
     }

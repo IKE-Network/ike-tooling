@@ -31,23 +31,31 @@ import org.apache.maven.api.settings.Server;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 /**
  * {@code ike:heal-snapshot-metadata} — before a snapshot deploy, repairs the
- * version's {@code maven-metadata.xml} on the deploy target when its checksum
- * sidecars no longer match it (IKE-Network/ike-issues#1160).
+ * version's {@code maven-metadata.xml} on the deploy target when a checksum
+ * sidecar Maven reads no longer matches it (IKE-Network/ike-issues#1160).
  *
  * &lt;p&gt;Nexus can leave that pair inconsistent after its background metadata
  * rebuild (IKE-Network/ike-issues#1107), and every later deploy of the
  * version then fails checksum validation. {@code ike-parent} binds this goal
  * to {@code before:deploy}, so the repair happens ahead of
  * {@code maven-deploy-plugin} and a plain {@code install} never reaches the
- * network. See {@link SnapshotMetadataHealer} for exactly what is read and
- * deleted.
+ * network. The repair rewrites the stale sidecars to match the metadata;
+ * it deletes the metadata only when the repository refuses that. Sidecars
+ * Maven does not read ({@code .sha256} and {@code .sha512} by default) are
+ * left alone. See {@link SnapshotMetadataHealer} for exactly what is read,
+ * written and deleted, and why.
  *
  * &lt;p&gt;The goal never fails the build. A repository it cannot read or repair
  * is logged, and the deploy that follows reports the underlying problem.
+ *
+ * &lt;p&gt;A repair that succeeded is reported at INFO. Only what the goal could
+ * not do is a warning: metadata it could neither rewrite the sidecars of nor
+ * delete, and a repository it could not read.
  */
 @org.apache.maven.api.plugin.annotations.Mojo(name = IkeGoal.NAME_HEAL_SNAPSHOT_METADATA)
 public class HealSnapshotMetadataMojo implements Mojo {
@@ -72,118 +80,156 @@ public class HealSnapshotMetadataMojo implements Mojo {
     @Parameter(property = &quot;ike.metadata.heal.timeoutSeconds&quot;, defaultValue = &quot;20&quot;)
     int timeoutSeconds;
 
+    /**
+     * The checksum sidecars this build's Maven reads beside downloaded
+     * metadata, as comma-separated file suffixes. Only a mismatch in one of
+     * these is repaired. The default is the resolver's default checksum
+     * algorithms; a build that sets other algorithms
+     * ({@code aether.checksums.algorithms}) names the same ones here.
+     */
+    @Parameter(property = &quot;ike.metadata.heal.checksums&quot;, defaultValue = &quot;sha1,md5&quot;)
+    String checksums;
+
     /** Creates this goal instance. */
-<span class="fc" id="L76">    public HealSnapshotMetadataMojo() {}</span>
+<span class="fc" id="L94">    public HealSnapshotMetadataMojo() {}</span>
 
     @Override
     public void execute() {
-<span class="nc bnc" id="L80" title="All 2 branches missed.">        if (skip) {</span>
-<span class="nc" id="L81">            log.info(&quot;Snapshot metadata check skipped (ike.metadata.heal.skip)&quot;);</span>
-<span class="nc" id="L82">            return;</span>
+<span class="nc bnc" id="L98" title="All 2 branches missed.">        if (skip) {</span>
+<span class="nc" id="L99">            log.info(&quot;Snapshot metadata check skipped (ike.metadata.heal.skip)&quot;);</span>
+<span class="nc" id="L100">            return;</span>
         }
-<span class="nc" id="L84">        String version = project.getVersion();</span>
-<span class="nc bnc" id="L85" title="All 2 branches missed.">        if (!version.endsWith(&quot;-SNAPSHOT&quot;)) {</span>
-<span class="nc" id="L86">            log.debug(&quot;Snapshot metadata check: &quot; + version + &quot; is a release; nothing to do&quot;);</span>
-<span class="nc" id="L87">            return;</span>
+<span class="nc" id="L102">        String version = project.getVersion();</span>
+<span class="nc bnc" id="L103" title="All 2 branches missed.">        if (!version.endsWith(&quot;-SNAPSHOT&quot;)) {</span>
+<span class="nc" id="L104">            log.debug(&quot;Snapshot metadata check: &quot; + version + &quot; is a release; nothing to do&quot;);</span>
+<span class="nc" id="L105">            return;</span>
         }
-<span class="nc bnc" id="L89" title="All 2 branches missed.">        if (Boolean.parseBoolean(property(&quot;maven.deploy.skip&quot;))) {</span>
-<span class="nc" id="L90">            log.debug(&quot;Snapshot metadata check: maven.deploy.skip is set; nothing to do&quot;);</span>
-<span class="nc" id="L91">            return;</span>
+<span class="nc bnc" id="L107" title="All 2 branches missed.">        if (Boolean.parseBoolean(property(&quot;maven.deploy.skip&quot;))) {</span>
+<span class="nc" id="L108">            log.debug(&quot;Snapshot metadata check: maven.deploy.skip is set; nothing to do&quot;);</span>
+<span class="nc" id="L109">            return;</span>
         }
-<span class="nc" id="L93">        Optional&lt;Target&gt; target = snapshotTarget();</span>
-<span class="nc bnc" id="L94" title="All 2 branches missed.">        if (target.isEmpty()) {</span>
-<span class="nc" id="L95">            log.debug(&quot;Snapshot metadata check: no snapshot deploy repository; nothing to do&quot;);</span>
-<span class="nc" id="L96">            return;</span>
+<span class="nc" id="L111">        Optional&lt;Target&gt; target = snapshotTarget();</span>
+<span class="nc bnc" id="L112" title="All 2 branches missed.">        if (target.isEmpty()) {</span>
+<span class="nc" id="L113">            log.debug(&quot;Snapshot metadata check: no snapshot deploy repository; nothing to do&quot;);</span>
+<span class="nc" id="L114">            return;</span>
         }
-<span class="nc" id="L98">        Target repository = target.get();</span>
-<span class="nc" id="L99">        SnapshotMetadataHealer healer = new SnapshotMetadataHealer(</span>
-<span class="nc" id="L100">                HttpClient.newBuilder()</span>
-<span class="nc" id="L101">                        .connectTimeout(Duration.ofSeconds(timeoutSeconds))</span>
-<span class="nc" id="L102">                        .followRedirects(HttpClient.Redirect.NORMAL)</span>
-<span class="nc" id="L103">                        .build(),</span>
-<span class="nc" id="L104">                Duration.ofSeconds(timeoutSeconds));</span>
-<span class="nc" id="L105">        Result result = healer.heal(URI.create(repository.url()), credentials(repository.id()),</span>
-<span class="nc" id="L106">                project.getGroupId(), project.getArtifactId(), version);</span>
-<span class="nc" id="L107">        report(repository, result);</span>
-<span class="nc" id="L108">    }</span>
+<span class="nc" id="L116">        Target repository = target.get();</span>
+<span class="nc" id="L117">        SnapshotMetadataHealer healer = new SnapshotMetadataHealer(</span>
+<span class="nc" id="L118">                HttpClient.newBuilder()</span>
+<span class="nc" id="L119">                        .connectTimeout(Duration.ofSeconds(timeoutSeconds))</span>
+<span class="nc" id="L120">                        .followRedirects(HttpClient.Redirect.NORMAL)</span>
+<span class="nc" id="L121">                        .build(),</span>
+<span class="nc" id="L122">                Duration.ofSeconds(timeoutSeconds),</span>
+<span class="nc bnc" id="L123" title="All 2 branches missed.">                checksums == null ? SnapshotMetadataHealer.READ_BY_MAVEN : List.of(checksums.split(&quot;,&quot;)));</span>
+<span class="nc" id="L124">        Result result = healer.heal(URI.create(repository.url()), credentials(repository.id()),</span>
+<span class="nc" id="L125">                project.getGroupId(), project.getArtifactId(), version);</span>
+<span class="nc" id="L126">        report(log, project.getArtifactId() + &quot;:&quot; + version + &quot; on &quot; + repository.id(), result);</span>
+<span class="nc" id="L127">    }</span>
 
-    private void report(Target repository, Result result) {
-<span class="nc" id="L111">        String where = project.getArtifactId() + &quot;:&quot; + project.getVersion()</span>
-<span class="nc" id="L112">                + &quot; on &quot; + repository.id();</span>
-<span class="nc bnc" id="L113" title="All 5 branches missed.">        switch (result.outcome()) {</span>
-            case HEALED -&gt; {
-<span class="nc" id="L115">                log.warn(&quot;Snapshot metadata for &quot; + where + &quot; did not match its checksums (&quot;</span>
-<span class="nc" id="L116">                        + result.detail() + &quot;); deleted so this deploy rewrites it&quot;</span>
+    /**
+     * Logs what the healer found and did for one artifact.
+     *
+     * &lt;p&gt;A repair that succeeded is logged at INFO, whether the sidecars
+     * were rewritten or, failing that, the metadata was deleted for the
+     * deploy to write fresh. Nothing is left for a reader to do. The lines
+     * name an artifact, digests and paths, so as warnings each one was a
+     * kind of its own to a build gated on new kinds of console warning, and
+     * such a build failed for having repaired itself
+     * (IKE-Network/ike-issues#1209).
+     *
+     * &lt;p&gt;Sidecars Maven does not read that disagree are logged at DEBUG:
+     * they stop nothing and nothing is done about them.
+     *
+     * &lt;p&gt;What could not be done stays a warning: metadata whose sidecars
+     * could not be rewritten and that could not be deleted either, and a
+     * repository that could not be read.
+     *
+     * @param log    the log to write to
+     * @param where  the artifact and repository, as
+     *               {@code &lt;artifact&gt;:&lt;version&gt; on &lt;repository id&gt;}
+     * @param result what the healer found and did
+     */
+    static void report(Log log, String where, Result result) {
+<span class="pc bpc" id="L153" title="1 of 6 branches missed.">        switch (result.outcome()) {</span>
+            case CHECKSUMS_REWRITTEN -&gt; {
+<span class="fc" id="L155">                log.info(&quot;Snapshot metadata for &quot; + where + &quot; did not match the checksum files&quot;</span>
+<span class="fc" id="L156">                        + &quot; Maven reads (&quot; + result.detail() + &quot;); rewrote them to match&quot;</span>
                         + &quot; (IKE-Network/ike-issues#1107):&quot;);
-<span class="nc" id="L118">                result.deleted().forEach(path -&gt; log.warn(&quot;  deleted &quot; + path));</span>
-<span class="nc" id="L119">            }</span>
+<span class="fc" id="L158">                result.rewritten().forEach(path -&gt; log.info(&quot;  rewrote &quot; + path));</span>
+<span class="fc" id="L159">            }</span>
+            case DELETED -&gt; {
+<span class="fc" id="L161">                log.info(&quot;Snapshot metadata for &quot; + where + &quot; did not match the checksum files&quot;</span>
+<span class="fc" id="L162">                        + &quot; Maven reads, and they could not be rewritten (&quot; + result.detail()</span>
+                        + &quot;); deleted so this deploy rewrites it (IKE-Network/ike-issues#1107):&quot;);
+<span class="fc" id="L164">                result.deleted().forEach(path -&gt; log.info(&quot;  deleted &quot; + path));</span>
+<span class="fc" id="L165">            }</span>
             case DELETE_FAILED -&gt; {
-<span class="nc" id="L121">                log.warn(&quot;Snapshot metadata for &quot; + where + &quot; does not match its checksums,&quot;</span>
-<span class="nc" id="L122">                        + &quot; and could not be deleted: &quot; + result.detail());</span>
-<span class="nc" id="L123">                log.warn(&quot;  The deploy will likely fail with 'Checksum validation failed'.&quot;</span>
+<span class="fc" id="L167">                log.warn(&quot;Snapshot metadata for &quot; + where + &quot; does not match the checksum files&quot;</span>
+<span class="fc" id="L168">                        + &quot; Maven reads, and could be neither repaired nor deleted: &quot; + result.detail());</span>
+<span class="fc" id="L169">                log.warn(&quot;  The deploy will likely fail with 'Checksum validation failed'.&quot;</span>
                         + &quot; Delete the version's maven-metadata.xml and its checksum files&quot;
                         + &quot; on the repository by hand (IKE-Network/ike-issues#1107).&quot;);
-<span class="nc" id="L126">                result.deleted().forEach(path -&gt; log.warn(&quot;  deleted &quot; + path));</span>
-<span class="nc" id="L127">            }</span>
-<span class="nc" id="L128">            case UNREACHABLE -&gt; log.warn(&quot;Snapshot metadata check for &quot; + where</span>
-<span class="nc" id="L129">                    + &quot; could not read the repository: &quot; + result.detail());</span>
-<span class="nc" id="L130">            case CONSISTENT, ABSENT, NOT_A_SNAPSHOT -&gt; log.debug(&quot;Snapshot metadata for &quot;</span>
-<span class="nc" id="L131">                    + where + &quot;: &quot; + result.detail());</span>
+<span class="pc" id="L172">                result.deleted().forEach(path -&gt; log.warn(&quot;  deleted &quot; + path));</span>
+<span class="fc" id="L173">            }</span>
+<span class="fc" id="L174">            case UNREACHABLE -&gt; log.warn(&quot;Snapshot metadata check for &quot; + where</span>
+<span class="fc" id="L175">                    + &quot; could not read the repository: &quot; + result.detail());</span>
+<span class="fc" id="L176">            case CONSISTENT, STALE_UNREAD, ABSENT, NOT_A_SNAPSHOT -&gt; log.debug(&quot;Snapshot metadata for &quot;</span>
+<span class="fc" id="L177">                    + where + &quot;: &quot; + result.detail());</span>
         }
-<span class="nc" id="L133">    }</span>
+<span class="fc" id="L179">    }</span>
 
     /** The snapshot deploy target: an {@code alt*DeploymentRepository} override, else the POM's. */
     private Optional&lt;Target&gt; snapshotTarget() {
-<span class="nc bnc" id="L137" title="All 2 branches missed.">        for (String override : new String[]{&quot;altSnapshotDeploymentRepository&quot;, &quot;altDeploymentRepository&quot;}) {</span>
-<span class="nc" id="L138">            String value = property(override);</span>
-<span class="nc bnc" id="L139" title="All 4 branches missed.">            if (value != null &amp;&amp; !value.isBlank()) {</span>
-<span class="nc" id="L140">                return Target.parse(value);</span>
+<span class="nc bnc" id="L183" title="All 2 branches missed.">        for (String override : new String[]{&quot;altSnapshotDeploymentRepository&quot;, &quot;altDeploymentRepository&quot;}) {</span>
+<span class="nc" id="L184">            String value = property(override);</span>
+<span class="nc bnc" id="L185" title="All 4 branches missed.">            if (value != null &amp;&amp; !value.isBlank()) {</span>
+<span class="nc" id="L186">                return Target.parse(value);</span>
             }
         }
-<span class="nc" id="L143">        DistributionManagement distribution = project.getModel().getDistributionManagement();</span>
-<span class="nc bnc" id="L144" title="All 2 branches missed.">        if (distribution == null) {</span>
-<span class="nc" id="L145">            return Optional.empty();</span>
+<span class="nc" id="L189">        DistributionManagement distribution = project.getModel().getDistributionManagement();</span>
+<span class="nc bnc" id="L190" title="All 2 branches missed.">        if (distribution == null) {</span>
+<span class="nc" id="L191">            return Optional.empty();</span>
         }
-<span class="nc bnc" id="L147" title="All 2 branches missed.">        DeploymentRepository repository = distribution.getSnapshotRepository() != null</span>
-<span class="nc" id="L148">                ? distribution.getSnapshotRepository()</span>
-<span class="nc" id="L149">                : distribution.getRepository();</span>
-<span class="nc bnc" id="L150" title="All 6 branches missed.">        if (repository == null || repository.getUrl() == null || repository.getId() == null) {</span>
-<span class="nc" id="L151">            return Optional.empty();</span>
+<span class="nc bnc" id="L193" title="All 2 branches missed.">        DeploymentRepository repository = distribution.getSnapshotRepository() != null</span>
+<span class="nc" id="L194">                ? distribution.getSnapshotRepository()</span>
+<span class="nc" id="L195">                : distribution.getRepository();</span>
+<span class="nc bnc" id="L196" title="All 6 branches missed.">        if (repository == null || repository.getUrl() == null || repository.getId() == null) {</span>
+<span class="nc" id="L197">            return Optional.empty();</span>
         }
-<span class="nc" id="L153">        return Optional.of(new Target(repository.getId(), repository.getUrl()));</span>
+<span class="nc" id="L199">        return Optional.of(new Target(repository.getId(), repository.getUrl()));</span>
     }
 
     /** The server credentials Maven's settings hold for {@code id}, when usable. */
     private Optional&lt;Credentials&gt; credentials(String id) {
-<span class="nc bnc" id="L158" title="All 2 branches missed.">        for (Server server : session.getSettings().getServers()) {</span>
-<span class="nc bnc" id="L159" title="All 2 branches missed.">            if (!id.equals(server.getId())) {</span>
-<span class="nc" id="L160">                continue;</span>
+<span class="nc bnc" id="L204" title="All 2 branches missed.">        for (Server server : session.getSettings().getServers()) {</span>
+<span class="nc bnc" id="L205" title="All 2 branches missed.">            if (!id.equals(server.getId())) {</span>
+<span class="nc" id="L206">                continue;</span>
             }
-<span class="nc" id="L162">            String username = server.getUsername();</span>
-<span class="nc" id="L163">            String password = server.getPassword();</span>
-<span class="nc bnc" id="L164" title="All 4 branches missed.">            if (username == null || password == null) {</span>
-<span class="nc" id="L165">                return Optional.empty();</span>
+<span class="nc" id="L208">            String username = server.getUsername();</span>
+<span class="nc" id="L209">            String password = server.getPassword();</span>
+<span class="nc bnc" id="L210" title="All 4 branches missed.">            if (username == null || password == null) {</span>
+<span class="nc" id="L211">                return Optional.empty();</span>
             }
-<span class="nc bnc" id="L167" title="All 4 branches missed.">            if (password.startsWith(&quot;{&quot;) &amp;&amp; password.endsWith(&quot;}&quot;)) {</span>
-<span class="nc" id="L168">                log.debug(&quot;Snapshot metadata check: the password for &quot; + id</span>
+<span class="nc bnc" id="L213" title="All 4 branches missed.">            if (password.startsWith(&quot;{&quot;) &amp;&amp; password.endsWith(&quot;}&quot;)) {</span>
+<span class="nc" id="L214">                log.debug(&quot;Snapshot metadata check: the password for &quot; + id</span>
                         + &quot; is encrypted; reading without credentials&quot;);
-<span class="nc" id="L170">                return Optional.empty();</span>
+<span class="nc" id="L216">                return Optional.empty();</span>
             }
-<span class="nc" id="L172">            return Optional.of(new Credentials(username, password));</span>
+<span class="nc" id="L218">            return Optional.of(new Credentials(username, password));</span>
         }
-<span class="nc" id="L174">        return Optional.empty();</span>
+<span class="nc" id="L220">        return Optional.empty();</span>
     }
 
     /** A user, system or project property; the first defined wins. */
     private String property(String name) {
-<span class="nc" id="L179">        String value = session.getUserProperties().get(name);</span>
-<span class="nc bnc" id="L180" title="All 2 branches missed.">        if (value == null) {</span>
-<span class="nc" id="L181">            value = session.getSystemProperties().get(name);</span>
+<span class="nc" id="L225">        String value = session.getUserProperties().get(name);</span>
+<span class="nc bnc" id="L226" title="All 2 branches missed.">        if (value == null) {</span>
+<span class="nc" id="L227">            value = session.getSystemProperties().get(name);</span>
         }
-<span class="nc bnc" id="L183" title="All 2 branches missed.">        if (value == null) {</span>
-<span class="nc" id="L184">            value = project.getModel().getProperties().get(name);</span>
+<span class="nc bnc" id="L229" title="All 2 branches missed.">        if (value == null) {</span>
+<span class="nc" id="L230">            value = project.getModel().getProperties().get(name);</span>
         }
-<span class="nc" id="L186">        return value;</span>
+<span class="nc" id="L232">        return value;</span>
     }
 
     /**
@@ -192,21 +238,21 @@ public class HealSnapshotMetadataMojo implements Mojo {
      * @param id  the server id, which keys the credentials in settings
      * @param url the repository URL
      */
-<span class="fc" id="L195">    record Target(String id, String url) {</span>
+<span class="fc" id="L241">    record Target(String id, String url) {</span>
 
         /**
          * Parses Maven's {@code id::url} (or legacy {@code id::layout::url})
          * deployment-repository override.
          */
         static Optional&lt;Target&gt; parse(String value) {
-<span class="fc" id="L202">            String[] parts = value.split(&quot;::&quot;);</span>
-<span class="fc bfc" id="L203" title="All 2 branches covered.">            if (parts.length == 2) {</span>
-<span class="fc" id="L204">                return Optional.of(new Target(parts[0], parts[1]));</span>
+<span class="fc" id="L248">            String[] parts = value.split(&quot;::&quot;);</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">            if (parts.length == 2) {</span>
+<span class="fc" id="L250">                return Optional.of(new Target(parts[0], parts[1]));</span>
             }
-<span class="fc bfc" id="L206" title="All 2 branches covered.">            if (parts.length == 3) {</span>
-<span class="fc" id="L207">                return Optional.of(new Target(parts[0], parts[2]));</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">            if (parts.length == 3) {</span>
+<span class="fc" id="L253">                return Optional.of(new Target(parts[0], parts[2]));</span>
             }
-<span class="fc" id="L209">            return Optional.empty();</span>
+<span class="fc" id="L255">            return Optional.empty();</span>
         }
     }
 }

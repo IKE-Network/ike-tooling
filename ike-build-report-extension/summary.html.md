@@ -1,6 +1,6 @@
 ---
-date_published: 2026-11-30
-date_modified: 2026-11-30
+date_published: 2026-12-06
+date_modified: 2026-12-06
 canonical_url: https://ike.network/ike-tooling/ike-build-report-extension/summary.html
 ---
 
@@ -27,6 +27,6 @@ canonical_url: https://ike.network/ike-tooling/ike-build-report-extension/summar
 | --- | --- |
 | GroupId | network.ike.tooling |
 | ArtifactId | ike-build-report-extension |
-| Version | 284 |
+| Version | 285 |
 | Type | jar |
 | Java Version | 25 |
