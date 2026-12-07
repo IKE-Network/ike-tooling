@@ -72,8 +72,10 @@ public class StarterSetCreatePublishMojo extends StarterSetCreateParameters
      */
     @Override
     public void execute() {
-        StarterSetPlan plan = plan(UUID.randomUUID().toString(), log, session);
-        Map<String, String> templates = StarterSetCreateSupport.loadTemplates(session);
+        StarterSetCreateSupport.Scaffold scaffold = StarterSetCreateSupport.loadScaffold(session);
+        StarterSetPlan plan = plan(UUID.randomUUID().toString(), log, session,
+                scaffold.foundationParentVersion());
+        Map<String, String> templates = scaffold.templates();
         Path target = targetDirectory(plan);
         if (Files.exists(target)) {
             throw new MojoException("Genesis runs once — the target already exists: " + target

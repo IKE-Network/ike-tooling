@@ -20,9 +20,9 @@ them executes AsciidoctorJ diagram extensions.
 
 ### Documentation / topic pipeline
 
-Topic fragments and assembled documents are rendered by the
-`asciidoctor-maven-plugin` (the `idoc:*` / doc-pipeline path), which
-loads the `asciidoctor-diagram` extension. Here you author diagrams as
+Topic fragments and assembled documents are rendered by
+`idoc:asciidoc` of `ike-doc-maven-plugin` (the doc-pipeline path),
+which loads the `asciidoctor-diagram` extension. Here you author diagrams as
 **inline blocks** (`[plantuml]`, `[graphviz]`) — the extension renders
 them to **static SVG at build time** and embeds the result, so the
 output is self-contained with no runtime dependency on a diagram

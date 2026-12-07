@@ -141,11 +141,8 @@ final class KbCreateSupport {
      * @throws MojoException if the manifest names no foundation parent
      */
     static String foundationParentVersion(Path scaffoldRoot) {
-        ScaffoldManifest manifest = ScaffoldMojoSupport.loadManifest(scaffoldRoot);
-        if (manifest.foundation() == null || manifest.foundation().parent() == null) {
-            throw new MojoException("The scaffold manifest names no foundation parent; set -DparentVersion");
-        }
-        return manifest.foundation().parent().version();
+        return StarterSetCreateSupport.foundationParentVersion(
+                ScaffoldMojoSupport.loadManifest(scaffoldRoot));
     }
 
     /**

@@ -55,8 +55,10 @@ public class StarterSetCreateDraftMojo extends StarterSetCreateParameters
      */
     @Override
     public void execute() {
-        StarterSetPlan plan = plan("<minted-at-publish>", log, session);
-        Map<String, String> templates = StarterSetCreateSupport.loadTemplates(session);
+        StarterSetCreateSupport.Scaffold scaffold = StarterSetCreateSupport.loadScaffold(session);
+        StarterSetPlan plan = plan("<minted-at-publish>", log, session,
+                scaffold.foundationParentVersion());
+        Map<String, String> templates = scaffold.templates();
         Path target = targetDirectory(plan);
         for (String line : StarterSetCreateSupport
                 .report(plan, templates, target, setUuid == null || setUuid.isBlank())

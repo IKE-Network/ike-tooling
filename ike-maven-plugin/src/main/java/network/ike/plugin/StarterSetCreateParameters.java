@@ -59,7 +59,7 @@ abstract class StarterSetCreateParameters {
      * {@code <slug>-<artifactSuffix>} (default {@code starter-set}). No
      * {@code defaultValue} here deliberately: {@code null} means "not supplied on the
      * command line", which is what triggers the interactive confirmation prompt in
-     * {@link #plan(String, Log, Session)} (IKE-Network/ike-issues#872) rather than
+     * {@link #plan(String, Log, Session, String)} (IKE-Network/ike-issues#872) rather than
      * silently applying the default.
      */
     @Parameter(property = "artifactSuffix")
@@ -79,10 +79,11 @@ abstract class StarterSetCreateParameters {
     String version = "1-SNAPSHOT";
 
     /**
-     * The ike-parent version the generated project inherits.
+     * The ike-parent version the generated project inherits; the scaffold's tested
+     * foundation parent when absent.
      */
-    @Parameter(property = "parentVersion", defaultValue = "131")
-    String parentVersion = "131";
+    @Parameter(property = "parentVersion")
+    String parentVersion;
 
     /**
      * The engine version property value. INTERIM default: the chronology-builder
@@ -97,12 +98,6 @@ abstract class StarterSetCreateParameters {
      */
     @Parameter(property = "providerVersion", defaultValue = "1-chronology-builder-SNAPSHOT")
     String providerVersion = "1-chronology-builder-SNAPSHOT";
-
-    /**
-     * The koncept-asciidoc-extension version the doc module pins.
-     */
-    @Parameter(property = "konceptExtensionVersion", defaultValue = "90-SNAPSHOT")
-    String konceptExtensionVersion = "90-SNAPSHOT";
 
     /**
      * The kb module's base input line ({@code ROLE spec}). Defaults to the current
@@ -128,9 +123,12 @@ abstract class StarterSetCreateParameters {
      *                    an interactive confirmation prompt
      * @param session     the Maven session, consulted for interactive mode; may be
      *                    {@code null} (unit tests) — treated as non-interactive
+     * @param foundationParentVersion the scaffold's tested ike-parent version, used
+     *                    when {@code parentVersion} is absent
      * @return the plan
      */
-    StarterSetPlan plan(String uuidForPlan, Log log, Session session) {
+    StarterSetPlan plan(String uuidForPlan, Log log, Session session,
+                        String foundationParentVersion) {
         String uuid = (setUuid == null || setUuid.isBlank()) ? uuidForPlan : setUuid.strip();
         String suffix = artifactSuffix;
         if (suffix == null || suffix.isBlank()) {
@@ -141,8 +139,10 @@ abstract class StarterSetCreateParameters {
             suffix = (answer == null || answer.isBlank()) ? "starter-set" : answer;
         }
         return new StarterSetPlan(setName, groupId, semanticTag, suffix, uuid, version,
-                parentVersion, chronologyStoreVersion, providerVersion,
-                StarterSetCreateSupport.pluginVersion(), konceptExtensionVersion,
+                parentVersion != null && !parentVersion.isBlank() ? parentVersion.strip()
+                        : foundationParentVersion,
+                chronologyStoreVersion, providerVersion,
+                StarterSetCreateSupport.pluginVersion(),
                 baseArtifact,
                 LocalDate.now(ZoneOffset.UTC) + "T00:00:00Z");
     }

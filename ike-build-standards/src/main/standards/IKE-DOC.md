@@ -265,9 +265,10 @@ per backend:
 - docbook5: `<phrase role="koncept">` styled by ike-fo.xsl
 
 **Glossary Postprocessor** — Cannot be registered via SPI because it
-crashes the Prawn backend (JRuby `PostprocessorProxy` TypeError). It is
-registered per-execution in the asciidoctor-maven-plugin config for
-html5 and docbook5 backends only.
+crashes the Prawn backend (JRuby `PostprocessorProxy` TypeError).
+`idoc:asciidoc` registers it, with `EmptyParagraphPostprocessor`, in an
+extension group for each output except the Prawn PDF, and unregisters
+the group when that output is written.
 
 **FOP SVG rendering** — Apache FOP uses Batik for SVG, which has
 several limitations. The pipeline includes automated fixes (svgo +
@@ -402,9 +403,39 @@ before only with `-Dike.adoc.legacy=true`. Design topic
 
 The `<build>` block is empty by design — every plugin needed for
 the doc pipeline is in `ike-parent`'s `<pluginManagement>` and
-auto-activates via the path-conditional `doc-pipeline` profile.
-Re-declaring `maven-dependency-plugin` or `asciidoctor-maven-plugin`
-in the module POM is redundant.
+auto-activates via the path-conditional `doc-pipeline` profile, whose
+`asciidoc` execution of `idoc:asciidoc` (ike-doc-maven-plugin) writes
+every output. Re-declaring `maven-dependency-plugin` or
+`ike-doc-maven-plugin` in the module POM is redundant.
+
+A document that needs attributes of its own gives them to that
+execution by its id, `asciidoc`; they join the attributes `ike-parent`
+gives it:
+
+```xml
+<build>
+    <plugins>
+        <plugin>
+            <groupId>network.ike.docs</groupId>
+            <artifactId>ike-doc-maven-plugin</artifactId>
+            <executions>
+                <execution>
+                    <id>asciidoc</id>
+                    <configuration>
+                        <attributes>
+                            <koncept-glossary-all/>
+                        </attributes>
+                    </configuration>
+                </execution>
+            </executions>
+        </plugin>
+    </plugins>
+</build>
+```
+
+`asciidoctor-maven-plugin` no longer runs in the profile (ike-parent
+235, IKE-Network/ike-issues#1440): attributes or extensions given to it
+reach no conversion.
 
 ### Assembly Module
 

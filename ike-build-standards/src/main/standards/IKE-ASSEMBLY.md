@@ -49,7 +49,6 @@ topic library.
 :toclevels: 3
 :sectnums:
 :sectnumlevels: 3
-:imagesdir: {topicsdir}/images
 :source-highlighter: rouge
 :icons: font
 
@@ -69,11 +68,11 @@ sequential reading.
 
 == Architecture
 
-include::{topicsdir}/topics/architecture/overview.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/overview.adoc[leveloffset=+1]
 
-include::{topicsdir}/topics/architecture/coord-versioning.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/coord-versioning.adoc[leveloffset=+1]
 
-include::{topicsdir}/topics/architecture/module-coordinates.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/module-coordinates.adoc[leveloffset=+1]
 
 // ============================================================
 // Terminology Management
@@ -81,9 +80,9 @@ include::{topicsdir}/topics/architecture/module-coordinates.adoc[leveloffset=+1]
 
 == Terminology Management
 
-include::{topicsdir}/topics/terminology/snomed-ct/concept-model.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/term/snomed-concept-model.adoc[leveloffset=+1]
 
-include::{topicsdir}/topics/terminology/snomed-ct/description-logic-axioms.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/term/snomed-description-logic-axioms.adoc[leveloffset=+1]
 
 // ... remaining domains
 
@@ -103,7 +102,6 @@ include::{topicsdir}/topics/terminology/snomed-ct/description-logic-axioms.adoc[
 :toc: left
 :toclevels: 2
 :sectnums:
-:imagesdir: {topicsdir}/images
 :source-highlighter: rouge
 :icons: font
 
@@ -115,9 +113,9 @@ component versions are identified, managed, and resolved.
 
 == Core Concepts
 
-include::{topicsdir}/topics/architecture/coord-versioning.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/coord-versioning.adoc[leveloffset=+1]
 
-include::{topicsdir}/topics/architecture/module-coordinates.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/module-coordinates.adoc[leveloffset=+1]
 
 == Procedures
 
@@ -125,13 +123,13 @@ include::{topicsdir}/topics/architecture/module-coordinates.adoc[leveloffset=+1]
 The following procedures assume you have completed the namespace registration
 described in the Core Concepts section above.
 
-include::{topicsdir}/topics/operations/version-migration.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/ops/version-migration.adoc[leveloffset=+1]
 
-include::{topicsdir}/topics/operations/version-conflict-resolution.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/ops/version-conflict-resolution.adoc[leveloffset=+1]
 
 == Reference
 
-include::{topicsdir}/topics/architecture/coordinate-field-definitions.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/coordinate-field-definitions.adoc[leveloffset=+1]
 
 // Index is optional for targeted guides. Include for guides with 30+ topics.
 // [index]
@@ -142,24 +140,17 @@ include::{topicsdir}/topics/architecture/coordinate-field-definitions.adoc[level
 
 ### Path Resolution
 
-All `include::` paths use the `{topicsdir}` attribute, which is set by the build
-configuration to point to the directory where the topic library is unpacked:
+All `include::` paths use the `{adoc}` attribute followed by the topic's package path,
+`<group>/<domain>/<topic>.adoc`:
 
 ```asciidoc
-include::{topicsdir}/topics/architecture/coord-versioning.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/coord-versioning.adoc[leveloffset=+1]
 ```
 
-The `{topicsdir}` attribute is defined in the `asciidoctor-maven-plugin` configuration:
-
-```xml
-<configuration>
-  <attributes>
-    <topicsdir>${project.build.directory}/topics</topicsdir>
-  </attributes>
-</configuration>
-```
-
-This indirection insulates assemblies from changes in the unpack location.
+`ike-parent` sets `{adoc}` to the union `ike:adoc-union` builds from every topic library the
+module declares, so the path after the attribute is the same in the library's source tree, in
+its ZIP and in the union. See `IKE-DOC.md` § "Include Path Resolution" and § "AsciiDoc
+packages". `{topicsdir}` is not set by anything; replace it with `{adoc}` and the package path.
 
 ### Level Offset
 
@@ -183,9 +174,9 @@ this for correct block boundary detection:
 ```asciidoc
 == Architecture
 
-include::{topicsdir}/topics/architecture/overview.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/overview.adoc[leveloffset=+1]
 
-include::{topicsdir}/topics/architecture/coord-versioning.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/coord-versioning.adoc[leveloffset=+1]
 
 == Terminology
 ```
@@ -213,7 +204,7 @@ set in assemblies and never in fragments:
 | `:toclevels:`           | `3`              | `2`              | Deeper for compendium    |
 | `:sectnums:`            | set              | set              | Enable section numbering |
 | `:sectnumlevels:`       | `3`              | `2`              | Match toclevels          |
-| `:imagesdir:`           | `{topicsdir}/images` | `{topicsdir}/images` | Via build attribute  |
+| `:imagesdir:`           | not set          | not set          | Images are beside their topics, as `{adoc}/<package>/images/…` |
 | `:source-highlighter:`  | `rouge`          | `rouge`          | Or `coderay`/`highlight.js` |
 | `:icons:`               | `font`           | `font`           | Font-based admonition icons |
 
@@ -293,35 +284,13 @@ machine-readable index regardless of rendering backend.
 
 ### Build Configuration
 
-No additional `asciidoctor-maven-plugin` attributes are needed for index generation. The
-`[index]` block macro and the `indexterm`/`((...))` markup in fragments are sufficient. The
-processor handles collection and rendering.
+No attributes or build configuration are needed for index generation. The `[index]` block
+macro and the `indexterm`/`((...))` markup in fragments are sufficient. The processor handles
+collection and rendering.
 
-For PDF output, ensure `asciidoctor-pdf` is configured in the build:
-
-```xml
-<plugin>
-  <groupId>org.asciidoctor</groupId>
-  <artifactId>asciidoctor-maven-plugin</artifactId>
-  <dependencies>
-    <dependency>
-      <groupId>org.asciidoctor</groupId>
-      <artifactId>asciidoctorj-pdf</artifactId>
-      <version>${asciidoctorj-pdf.version}</version>
-    </dependency>
-  </dependencies>
-  <executions>
-    <execution>
-      <id>generate-pdf</id>
-      <phase>generate-resources</phase>
-      <goals><goal>process-asciidoc</goal></goals>
-      <configuration>
-        <backend>pdf</backend>
-      </configuration>
-    </execution>
-  </executions>
-</plugin>
-```
+The outputs with a full index, the Prawn PDF and the DocBook PDFs (FOP, XEP), are written by
+`ike-parent`'s `idoc:asciidoc` once their renderer is switched on, for example
+`mvn clean verify -Dike.pdf.prawn`. See `IKE-DOC.md` § "Build Commands".
 
 ## Transitional Prose in Assemblies
 
@@ -329,12 +298,12 @@ Targeted guides may include brief transitional prose between `include::` directi
 narrative continuity:
 
 ```asciidoc
-include::{topicsdir}/topics/architecture/coord-versioning.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/arch/coord-versioning.adoc[leveloffset=+1]
 
 With the coordinate model established, the next step is understanding how version
 conflicts are detected and resolved during concurrent development.
 
-include::{topicsdir}/topics/operations/version-conflict-resolution.adoc[leveloffset=+1]
+include::{adoc}/network.ike.lab/ops/version-conflict-resolution.adoc[leveloffset=+1]
 ```
 
 Constraints on transitional prose:
@@ -361,54 +330,18 @@ Check that:
 
 ## Maven Build Integration
 
-### Topic Library Unpacking
+An assembly module configures no plugins. `ike-parent`'s `doc-pipeline` profile, active
+wherever `src/docs/asciidoc` exists, does both steps:
 
-Dependent modules unpack the topic library during `generate-resources`:
+- **Unpacking.** `ike:adoc-union` unpacks every `adoc`-classified topic library the module
+  declares into one union and sets `{adoc}` to it.
+- **Conversion.** The profile's `asciidoc` execution of `idoc:asciidoc` (ike-doc-maven-plugin)
+  converts the assembly into every output that is switched on, with the Koncept extensions,
+  diagrams and the glossary.
 
-```xml
-<plugin>
-  <groupId>org.apache.maven.plugins</groupId>
-  <artifactId>maven-dependency-plugin</artifactId>
-  <executions>
-    <execution>
-      <id>unpack-topics</id>
-      <phase>generate-resources</phase>
-      <goals><goal>unpack-dependencies</goal></goals>
-      <configuration>
-        <includeGroupIds>${project.groupId}</includeGroupIds>
-        <includeArtifactIds>topics</includeArtifactIds>
-        <includeClassifiers>topics</includeClassifiers>
-        <outputDirectory>${project.build.directory}/topics</outputDirectory>
-      </configuration>
-    </execution>
-  </executions>
-</plugin>
-```
-
-### AsciiDoctor Plugin Configuration
-
-```xml
-<plugin>
-  <groupId>org.asciidoctor</groupId>
-  <artifactId>asciidoctor-maven-plugin</artifactId>
-  <configuration>
-    <sourceDirectory>src/docs/asciidoc</sourceDirectory>
-    <attributes>
-      <topicsdir>${project.build.directory}/topics</topicsdir>
-      <imagesdir>${project.build.directory}/topics/images</imagesdir>
-      <project-version>${project.version}</project-version>
-    </attributes>
-    <backend>html5</backend>
-  </configuration>
-  <executions>
-    <execution>
-      <id>generate-html</id>
-      <phase>generate-resources</phase>
-      <goals><goal>process-asciidoc</goal></goals>
-    </execution>
-  </executions>
-</plugin>
-```
+The module POM declares the libraries and, when the assembly is not `index.adoc`, names it with
+`pdf.source.document`. See `IKE-DOC.md` § "Assembly Module" for the POM template, and for giving
+the `asciidoc` execution attributes of the assembly's own.
 
 ### Build Order
 
@@ -423,7 +356,7 @@ in each assembly module's POM.
     <groupId>${project.groupId}</groupId>
     <artifactId>topics</artifactId>
     <version>${project.version}</version>
-    <classifier>topics</classifier>
+    <classifier>adoc</classifier>
     <type>zip</type>
   </dependency>
 </dependencies>
@@ -433,8 +366,8 @@ in each assembly module's POM.
 
 1. Create the assembly `.adoc` file in `src/docs/asciidoc/` of the assembly module.
 2. Set document-level attributes per the table above.
-3. Add `include::` directives for each topic, using `{topicsdir}` paths and appropriate
-   `leveloffset`.
+3. Add `include::` directives for each topic, using `{adoc}` and the topic's package path,
+   with the appropriate `leveloffset`.
 4. Build and verify:
    - All includes resolve.
    - All cross-references resolve.
@@ -447,7 +380,7 @@ in each assembly module's POM.
 When requesting assembly creation or modification:
 
 > Create a targeted guide assembly for [subject]. Include topics: [list of topic-ids or
-> descriptions]. Follow IKE-ASSEMBLY conventions. Use `{topicsdir}` for include paths.
+> descriptions]. Follow IKE-ASSEMBLY conventions. Use `{adoc}` and package paths for includes.
 
 Claude should produce:
 

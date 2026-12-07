@@ -52,7 +52,6 @@ final class StarterSetPlan {
      * @param chronologyStoreVersion  the engine version property value
      * @param providerVersion         the ike-knowledge-provider version
      * @param toolingVersion          the ike-maven-plugin version to pin
-     * @param konceptExtensionVersion the koncept-asciidoc-extension version
      * @param baseArtifactSpec        the kb module's base input line
      * @param inceptionTime           the inception stamp's literal ISO time
      * @throws IllegalArgumentException if the set name or groupId is blank
@@ -60,7 +59,7 @@ final class StarterSetPlan {
     StarterSetPlan(String setName, String groupId, String semanticTag, String artifactSuffix,
                    String setUuid, String version, String parentVersion,
                    String chronologyStoreVersion, String providerVersion, String toolingVersion,
-                   String konceptExtensionVersion, String baseArtifactSpec,
+                   String baseArtifactSpec,
                    String inceptionTime) {
         if (setName == null || setName.isBlank()) {
             throw new IllegalArgumentException("A starter set requires -DsetName");
@@ -90,7 +89,6 @@ final class StarterSetPlan {
         tokens.put("chronologyStoreVersion", chronologyStoreVersion);
         tokens.put("providerVersion", providerVersion);
         tokens.put("toolingVersion", toolingVersion);
-        tokens.put("konceptExtensionVersion", konceptExtensionVersion);
         tokens.put("baseArtifactSpec", baseArtifactSpec);
         tokens.put("inceptionTime", inceptionTime);
     }
