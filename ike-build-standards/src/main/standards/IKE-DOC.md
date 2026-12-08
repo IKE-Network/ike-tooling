@@ -99,9 +99,13 @@ Standard attributes for the master document (`index.adoc`):
 :toclevels: 3
 :sectnums:
 :icons: font
-:source-highlighter: coderay
 :experimental:
 ```
+
+A document never sets `:source-highlighter:`. The build sets it, and a value
+in the header is ignored. From ike-docs 151 the build sets `ike`, which colours
+listings with IKE's own tokenizers. The IntelliJ preview cannot load them and
+falls back to CodeRay.
 
 ## Diagram Conventions
 
@@ -232,7 +236,7 @@ Asciidoctor backend determines what is available.
 | SVG diagrams (Kroki) | Full | Full (with fixes) |
 | Table of contents | Yes | Yes |
 | Cross-references | Yes | Yes |
-| Source highlighting | Rouge | N/A (XSL-FO) |
+| Source highlighting | IKE tokenizers | N/A (XSL-FO) |
 
 **Renderers grouped by backend:**
 

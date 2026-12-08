@@ -49,7 +49,6 @@ topic library.
 :toclevels: 3
 :sectnums:
 :sectnumlevels: 3
-:source-highlighter: rouge
 :icons: font
 
 // Document attributes for conditional includes
@@ -102,7 +101,6 @@ include::{adoc}/network.ike.lab/term/snomed-description-logic-axioms.adoc[levelo
 :toc: left
 :toclevels: 2
 :sectnums:
-:source-highlighter: rouge
 :icons: font
 
 == Introduction
@@ -205,7 +203,7 @@ set in assemblies and never in fragments:
 | `:sectnums:`            | set              | set              | Enable section numbering |
 | `:sectnumlevels:`       | `3`              | `2`              | Match toclevels          |
 | `:imagesdir:`           | not set          | not set          | Images are beside their topics, as `{adoc}/<package>/images/…` |
-| `:source-highlighter:`  | `rouge`          | `rouge`          | Or `coderay`/`highlight.js` |
+| `:source-highlighter:`  | not set          | not set          | The build sets it        |
 | `:icons:`               | `font`           | `font`           | Font-based admonition icons |
 
 ## Conditional Content
