@@ -33,7 +33,6 @@ classifier name and `<includeBaseDirectory>false</includeBaseDirectory>`.
 |---|---|---|---|---|
 | `html` | HTML (multi-file) | `${ike.assembly.directory}/html.xml` | `verify` | `ike.skip.html` |
 | `html-single` | HTML (single file) | `${ike.assembly.directory}/html-single.xml` | `verify` | `ike.skip.html-single` |
-| `prawn` | PDF (Prawn) | `${ike.assembly.directory}/prawn.xml` | `verify` | `ike.skip.prawn` |
 | `fop` | PDF (FOP) | `${ike.assembly.directory}/fop.xml` | `package` | `ike.skip.fop` |
 | `prince` | PDF (Prince) | `${ike.assembly.directory}/prince.xml` | `package` | `ike.skip.prince` |
 | `ah` | PDF (Antenna House) | `${ike.assembly.directory}/ah.xml` | `package` | `ike.skip.ah` |

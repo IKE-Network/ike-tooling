@@ -132,7 +132,7 @@ PlantUML is the default choice for IKE documentation. It covers the
 widest range of diagram types with reliable SVG output and good layout
 control. PlantUML emits clean SVG using standard path and text
 elements, which renders correctly across all backends — HTML, Prince,
-FOP, Prawn, and WeasyPrint — without format workarounds.
+FOP, and WeasyPrint — without format workarounds.
 
 | PlantUML Diagram Type | Best For |
 |----------------------|----------|
@@ -302,7 +302,6 @@ without format workarounds.
 | Renderer | SVG Support | Notes |
 |----------|-------------|-------|
 | HTML / HTML-Single | Full | All diagram types render correctly |
-| Prawn (PDF) | Full | PlantUML and GraphViz SVGs render without issues |
 | FOP (PDF) | Full | Batik-based; PlantUML and GraphViz SVGs are compatible |
 | Prince (PDF) | Full | Commercial; handles all SVG |
 | WeasyPrint (PDF) | Full | PlantUML and GraphViz SVGs render without issues |

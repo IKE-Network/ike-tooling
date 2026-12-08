@@ -44,12 +44,12 @@ try (var db = RocksDB.open(options, path);
 
 The `koncept-asciidoc-extension` provides:
 - **InlineMacro** (`k:ConceptName[]`) — registered via SPI, works with all backends.
-- **Postprocessor** (glossary generation) — registered by `idoc:asciidoc` (ike-doc-maven-plugin) in an extension group for each output except the Prawn PDF. Cannot be registered via SPI because it crashes the asciidoctorj-pdf (Prawn) backend.
+- **Postprocessor** (glossary generation) — registered by `idoc:asciidoc` (ike-doc-maven-plugin) in an extension group for each output that takes it, not through SPI.
 
 When adding new AsciiDoc extensions:
 - InlineMacros and BlockMacros → SPI registration (`META-INF/services/`)
 - Postprocessors and TreeProcessors → registered by `idoc:asciidoc` for the outputs that take them (`DocOutput.postprocessors()` in ike-doc-maven-plugin)
-- Test with both HTML and PDF backends — Prawn's JRuby bridge has quirks
+- Test with the HTML and DocBook backends
 
 ## Compiler Visibility — The Primary Design Discipline
 

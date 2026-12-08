@@ -145,8 +145,8 @@ IKE-specific behavior-flag properties use the `ike.` prefix:
 
 | Pattern | Purpose | Examples |
 |---|---|---|
-| `ike.skip.*` | Renderer/feature skip flags | `ike.skip.html`, `ike.skip.prawn` |
-| `ike.pdf.*` | PDF renderer activation | `ike.pdf.prawn`, `ike.pdf.fop` |
+| `ike.skip.*` | Renderer/feature skip flags | `ike.skip.html`, `ike.skip.prince` |
+| `ike.pdf.*` | PDF renderer activation | `ike.pdf.prince`, `ike.pdf.fop` |
 | `ike.html.*` | HTML variant activation | `ike.html.single` |
 | `ike.document.name` | Output document filename | Defaults to `${project.artifactId}` |
 | `ike.assembly.directory` | Assembly descriptor location | Path to `src/assembly/` |

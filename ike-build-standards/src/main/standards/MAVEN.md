@@ -17,7 +17,7 @@ Bind plugin executions to semantically correct phases:
 | `generate-resources` | Resource preparation | Font download, config staging |
 | `prepare-package` | Pre-packaging transforms | AsciiDoc to HTML/DocBook, SVG fixing |
 | `package` | Artifact creation | PDF rendering, XSL-FO transforms |
-| `verify` | Post-package validation and secondary artifacts | HTML generation, Prawn PDF, ZIP assembly |
+| `verify` | Post-package validation and secondary artifacts | HTML generation, ZIP assembly |
 | `install` | Local repo installation | Classified artifacts to ~/.m2 |
 
 Never abuse profiles to simulate lifecycle phases. Profiles are configuration toggles, not workflow stages.

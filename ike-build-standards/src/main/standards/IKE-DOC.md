@@ -109,7 +109,7 @@ All diagrams are rendered server-side via Kroki. No local CLI tools needed.
 
 - **PlantUML** (preferred): Standard `@startuml`/`@enduml` syntax. Clean SVG across all renderers.
 - **GraphViz** (preferred): Standard `digraph`/`graph` syntax. Clean SVG across all renderers.
-- **Mermaid** (discouraged): SVG uses `<foreignObject>`, which breaks in Prawn, WeasyPrint,
+- **Mermaid** (discouraged): SVG uses `<foreignObject>`, which breaks in WeasyPrint
   and partially in FOP. Use only for HTML-only output or diagram types without PlantUML
   equivalents (Gantt, pie). If used, set `htmlLabels: false` in `.mermaid-config.json`.
 - **Kroki server**: Default `https://kroki.komet.sh`, override with `-Dkroki.server.url=...`
@@ -159,14 +159,13 @@ mvn clean verify
 mvn clean verify -Dike.skip.prince=true -Dike.skip.pdf-default=true
 
 # Add a PDF renderer:
-mvn clean verify -Dike.pdf.prawn
 mvn clean verify -Dike.pdf.fop
 mvn clean verify -Dike.pdf.ah
 mvn clean verify -Dike.pdf.weasyprint
 mvn clean verify -Dike.pdf.xep
 
 # Several renderers:
-mvn clean verify -Dike.pdf.prawn -Dike.pdf.fop
+mvn clean verify -Dike.pdf.fop -Dike.pdf.weasyprint
 ```
 
 A project whose collaborators may lack Prince can make the switch
@@ -180,7 +179,6 @@ machine with Prince unchanged (ike-lab-unlv/ike-lab-proposals does this).
 | Renderer | Runs | Needs on the machine |
 |----------|------|----------------------|
 | HTML, HTML-Single | in the JVM (AsciidoctorJ) | nothing |
-| Prawn | in the JVM (asciidoctorj-pdf) | Ghostscript. The pipeline sets `optimize`, and asciidoctor-pdf's optimizer looks for `gs` at `$GS`, then at `/usr/local/bin/gs` on macOS, never on `PATH`. Homebrew on Apple Silicon: `brew install ghostscript` and `export GS=/opt/homebrew/bin/gs`. |
 | FOP | in the JVM (dependency added by the `pdf-fop` profile) | nothing |
 | Prince | external | `prince` (`prince.executable`); commercial license |
 | AH | external | `AHFCmd` (`antennahouse.executable`); commercial license |
@@ -193,7 +191,6 @@ machine with Prince unchanged (ike-lab-unlv/ike-lab-proposals does this).
 |--------|-----------|
 | HTML | `target/generated-docs/html/` |
 | Self-contained HTML | `target/generated-docs/html-single/` |
-| Prawn PDF | `target/generated-docs/pdf-prawn/` |
 | FOP PDF | `target/generated-docs/pdf-fop/` |
 | Prince PDF | `target/generated-docs/pdf-prince/` |
 | AH PDF | `target/generated-docs/pdf-ah/` |
@@ -203,7 +200,9 @@ machine with Prince unchanged (ike-lab-unlv/ike-lab-proposals does this).
 
 ## Renderer Capabilities
 
-The pipeline supports 6 PDF renderers and 2 HTML outputs. Each uses a
+The pipeline supports 5 PDF renderers and 2 HTML outputs.
+The PDF by Prawn, which converted AsciiDoc to PDF directly,
+is retired (IKE-Network/ike-issues#1442). Each uses a
 different Asciidoctor backend and rendering pipeline, which determines
 what features are available.
 
@@ -213,7 +212,6 @@ what features are available.
 |----------|---------|----------|---------|
 | HTML | html5 | AsciiDoc → HTML | Free |
 | HTML-Single | html5 | AsciiDoc → HTML (data-URI) | Free |
-| Prawn | pdf | AsciiDoc → PDF (direct) | Free |
 | FOP | docbook5 | AsciiDoc → DocBook → XSL-FO → PDF | Free |
 | Prince | html5 | AsciiDoc → HTML → PDF | Commercial |
 | AH | html5 | AsciiDoc → HTML → PDF | Commercial |
@@ -225,34 +223,33 @@ what features are available.
 Not all AsciiDoc features work identically across backends. The
 Asciidoctor backend determines what is available.
 
-| Feature | html5 | pdf (Prawn) | docbook5 |
-|---------|:-----:|:-----------:|:--------:|
-| `[index]` catalog | No | Yes | Yes |
-| `indexterm:[]` captured | Anchors only | Full index | Full index |
-| Koncept badges | SVG | Text-only | DocBook phrase |
-| Glossary (Postprocessor) | Yes | No (crashes) | Yes |
-| SVG diagrams (Kroki) | Full | PNG fallback | Full (with fixes) |
-| Table of contents | Yes | Yes | Yes |
-| Cross-references | Yes | Yes | Yes |
-| Source highlighting | Rouge | Rouge | N/A (XSL-FO) |
+| Feature | html5 | docbook5 |
+|---------|:-----:|:--------:|
+| `[index]` catalog | No | Yes |
+| `indexterm:[]` captured | Anchors only | Full index |
+| Koncept badges | SVG | DocBook phrase |
+| Glossary (Postprocessor) | Yes | Yes |
+| SVG diagrams (Kroki) | Full | Full (with fixes) |
+| Table of contents | Yes | Yes |
+| Cross-references | Yes | Yes |
+| Source highlighting | Rouge | N/A (XSL-FO) |
 
 **Renderers grouped by backend:**
 
 - **html5**: HTML, HTML-Single, Prince, AH, WeasyPrint
-- **pdf**: Prawn
 - **docbook5**: FOP, XEP
 
 ### Known Limitations
 
 **Index generation** — The `[index]` macro only produces a back-of-book
-index with the `pdf` (Prawn) and `docbook5` (FOP/XEP) backends. The
+index with the `docbook5` backend, for FOP and XEP. The
 `html5` backend captures `indexterm:[]` macros as hidden anchors but
 does not generate the index catalog. This affects all HTML-based
 renderers (HTML, Prince, AH, WeasyPrint). Use conditional inclusion
 in assembly files:
 
 ```asciidoc
-ifdef::backend-pdf,backend-docbook5[]
+ifdef::backend-docbook5[]
 [index]
 == Index
 endif::[]
@@ -261,14 +258,13 @@ endif::[]
 **Koncept badges** — The `k:Name[]` inline macro renders differently
 per backend:
 - html5: clickable SVG pill badges linking to glossary
-- pdf (Prawn): text-only `K Label` (Prawn's HTML parser cannot render SVG)
 - docbook5: `<phrase role="koncept">` styled by ike-fo.xsl
 
-**Glossary Postprocessor** — Cannot be registered via SPI because it
-crashes the Prawn backend (JRuby `PostprocessorProxy` TypeError).
-`idoc:asciidoc` registers it, with `EmptyParagraphPostprocessor`, in an
-extension group for each output except the Prawn PDF, and unregisters
-the group when that output is written.
+**Glossary Postprocessor** — Not registered through SPI, because the
+outputs take different postprocessors. `idoc:asciidoc` registers it,
+with `EmptyParagraphPostprocessor`, in an extension group for each output
+that takes them (`DocOutput.postprocessors()` in ike-doc-maven-plugin),
+and unregisters the group when that output is written.
 
 **FOP SVG rendering** — Apache FOP uses Batik for SVG, which has
 several limitations. The pipeline includes automated fixes (svgo +
@@ -278,9 +274,6 @@ values. FOP also requires the `-r` (relaxed validation) flag.
 
 **WeasyPrint SVG** — Cannot render `<foreignObject>` in SVGs, so
 Mermaid diagrams use PNG format instead of SVG.
-
-**Prawn SVG** — The `prawn-svg` library drops `<foreignObject>` from
-Mermaid SVGs. Diagrams use PNG format instead of SVG.
 
 ## Creating a Standalone Doc Project
 
@@ -585,11 +578,11 @@ mvn clean verify
 # All assemblies, HTML only (no Prince):
 mvn clean verify -Dike.skip.prince=true -Dike.skip.pdf-default=true
 
-# All assemblies with the Prawn PDF as well:
-mvn clean verify -Dike.pdf.prawn
+# All assemblies with the FOP PDF as well, which has a back-of-book index:
+mvn clean verify -Dike.pdf.fop
 
-# Single assembly with the Prawn PDF:
-mvn clean verify -pl my-compendium -am -Dike.pdf.prawn
+# Single assembly:
+mvn clean verify -pl my-compendium -am
 ```
 
 On a fresh clone `mvn generate-sources` is enough for the IDE: a topic

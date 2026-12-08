@@ -288,9 +288,9 @@ No attributes or build configuration are needed for index generation. The `[inde
 macro and the `indexterm`/`((...))` markup in fragments are sufficient. The processor handles
 collection and rendering.
 
-The outputs with a full index, the Prawn PDF and the DocBook PDFs (FOP, XEP), are written by
+The outputs with a full index, the DocBook PDFs by FOP and XEP, are written by
 `ike-parent`'s `idoc:asciidoc` once their renderer is switched on, for example
-`mvn clean verify -Dike.pdf.prawn`. See `IKE-DOC.md` § "Build Commands".
+`mvn clean verify -Dike.pdf.fop`. See `IKE-DOC.md` § "Build Commands".
 
 ## Transitional Prose in Assemblies
 
