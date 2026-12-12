@@ -153,7 +153,10 @@ class KbCreateSupportTest {
                 ".mvn/extensions.xml", ".mvn/maven.config", ".gitignore", "CLAUDE.md", "README.md",
                 ".ike/scaffold.lock");
         assertThat(Files.isExecutable(project.resolve("mvnw"))).isTrue();
-        assertThat(Files.readString(project.resolve(".mvn/wrapper/maven-wrapper.properties"))).contains("apache-maven-4");
+        assertThat(Files.readString(project.resolve(".mvn/wrapper/maven-wrapper.properties")))
+                .contains("apache-maven-4")
+                .contains("distributionUrl=https://nexus.tinkar.org/repository/ike-public/org/apache/maven/")
+                .doesNotContain("repo.maven.apache.org");
         assertThat(Files.readString(project.resolve(".ike/scaffold.lock"))).contains("mvnw");
         assertThat(home).isEmptyDirectory();
     }
