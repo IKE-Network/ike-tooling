@@ -1,5 +1,6 @@
 package network.ike.plugin.release.central;
 
+import network.ike.plugin.ChildMaven;
 import network.ike.plugin.TestLog;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -57,7 +58,7 @@ class CentralStagingTest {
 
         int swapped = CentralStaging.swapGeneratedBoms(new TestLog(),
                 buildRoot.toFile(),
-                new File(buildRoot.toFile(), "mvnw"), staging);
+                new File(buildRoot.toFile(), "mvnw"), ChildMaven.NONE, staging);
 
         assertThat(swapped).isZero();
     }
@@ -83,7 +84,7 @@ class CentralStagingTest {
 
         int swapped = CentralStaging.swapGeneratedBoms(new TestLog(),
                 buildRoot.toFile(),
-                new File(buildRoot.toFile(), "mvnw"), staging);
+                new File(buildRoot.toFile(), "mvnw"), ChildMaven.NONE, staging);
 
         assertThat(swapped).isZero();
     }

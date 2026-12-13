@@ -720,16 +720,20 @@ public final class OrgSiteSupport {
      * publish repo. {@code mvn site} alone produces the rendered
      * {@code target/site/} tree that publishToPubRepo then ships.
      *
-     * @param orgRoot root of the cloned org repository
-     * @param log     Maven logger
+     * <p>Runs on the caller's settings and local repository, as every
+     * Maven an IKE goal starts does (IKE-Network/ike-issues#1469).
+     *
+     * @param orgRoot    root of the cloned org repository
+     * @param log        Maven logger
+     * @param childMaven the caller's settings and local repository
      * @throws MojoException if the build fails
      */
-    public static void buildSite(File orgRoot, Log log)
+    public static void buildSite(File orgRoot, Log log, ChildMaven childMaven)
             throws MojoException {
         File mvnw = resolveMaven(orgRoot, log);
         log.info("Building org site...");
         ReleaseSupport.exec(orgRoot, log,
-                mvnw.getAbsolutePath(), "site", "-B");
+                childMaven.command(mvnw, "site", "-B"));
     }
 
     // ── GitHub Pages publishing ──────────────────────────────────────
@@ -879,6 +883,8 @@ public final class OrgSiteSupport {
      *
      * @param callerGitRoot git root of the calling project
      * @param log           Maven logger
+     * @param childMaven    the caller's settings and local repository,
+     *                      for the org site's {@code mvn site}
      * @param srcRepoUrl    git URL of the source repo (has pom)
      * @param pubRepoUrl    git URL of the publish repo (rendered HTML)
      * @param srcBranch     branch in the source repo
@@ -893,6 +899,7 @@ public final class OrgSiteSupport {
      * @throws MojoException if any step fails
      */
     public static void registerProject(File callerGitRoot, Log log,
+                                        ChildMaven childMaven,
                                         String srcRepoUrl, String pubRepoUrl,
                                         String srcBranch, String pubBranch,
                                         String artifactId, String name,
@@ -914,7 +921,7 @@ public final class OrgSiteSupport {
             // target/generated-site/xhtml/index.xhtml produces a
             // second source for index.html and trips the site plugin's
             // duplicate-output check.
-            buildSite(srcRoot, log);
+            buildSite(srcRoot, log, childMaven);
             // Link inline goal references to their latest goal docs in the
             // rendered org-landing HTML before it ships to the publish repo
             // (IKE-Network/ike-issues#783).
@@ -933,11 +940,13 @@ public final class OrgSiteSupport {
     /**
      * Run the full deregistration workflow against the two-repo
      * org-site layout (#367 — mirror of
-     * {@link #registerProject(File, Log, String, String, String,
-     *        String, String, String, String, String, String,
+     * {@link #registerProject(File, Log, ChildMaven, String, String,
+     *        String, String, String, String, String, String, String,
      *        String, List)}).
      *
      * @param log        Maven logger
+     * @param childMaven the caller's settings and local repository,
+     *                   for the org site's {@code mvn site}
      * @param srcRepoUrl git URL of the source repo (has pom)
      * @param pubRepoUrl git URL of the publish repo (rendered HTML)
      * @param srcBranch  branch in the source repo
@@ -945,7 +954,7 @@ public final class OrgSiteSupport {
      * @param artifactId artifact ID to deregister
      * @throws MojoException if any step fails
      */
-    public static void deregisterProject(Log log,
+    public static void deregisterProject(Log log, ChildMaven childMaven,
                                           String srcRepoUrl, String pubRepoUrl,
                                           String srcBranch, String pubBranch,
                                           String artifactId)
@@ -956,7 +965,7 @@ public final class OrgSiteSupport {
             regenerateIndex(srcRoot);
             regenerateSiteXml(srcRoot);
             // No renderToXhtml — see registerProject for the rationale.
-            buildSite(srcRoot, log);
+            buildSite(srcRoot, log, childMaven);
             commitAndPush(srcRoot,
                     "site: deregister " + artifactId,
                     srcBranch, log);

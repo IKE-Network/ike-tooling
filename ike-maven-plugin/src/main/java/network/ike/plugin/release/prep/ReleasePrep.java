@@ -746,7 +746,7 @@ public final class ReleasePrep {
             ctx.log().info("    Running `mvnw " + verifyGoal
                     + "` in sandbox: " + sandbox);
             ReleaseSupport.exec(sandbox, ctx.log(),
-                    sandboxMvnw.getAbsolutePath(), verifyGoal, "-B");
+                    ctx.childMaven().command(sandboxMvnw, verifyGoal, "-B"));
             return true;
         } catch (IOException e) {
             ctx.log().warn("    Could not write bumped POM to sandbox: "
@@ -1355,27 +1355,40 @@ public final class ReleasePrep {
     }
 
     /**
-     * Runs {@code mvn compile javadoc:jar} at {@code gitRoot} to mirror
+     * Runs {@code mvnw compile javadoc:jar} at {@code gitRoot} to mirror
      * the release's javadoc path across every reactor module, and
      * returns every line matching {@code warning:} stripped of the
      * leading {@code [WARNING] } prefix.
      *
+     * <p>Starts the project's own wrapper, as every other Maven of the
+     * release does, on the caller's settings and local repository —
+     * not {@code mvn} from the {@code PATH} on its user's settings
+     * (IKE-Network/ike-issues#1469).
+     *
      * <p>Tolerates subprocess failure so the release does not abort on
      * an infrastructure issue (a real javadoc failure will resurface
-     * during the subsequent build phase).
+     * during the subsequent build phase). A missing wrapper is already
+     * an error of the preflight checks.
      */
     private List<String> collectJavadocWarnings(File gitRoot) {
         List<String> warnings = new ArrayList<>();
+        File mvnw;
+        try {
+            mvnw = ReleaseSupport.resolveMavenWrapper(gitRoot, ctx.log());
+        } catch (RuntimeException e) {
+            ctx.log().debug("Javadoc preflight skipped: " + e.getMessage());
+            return warnings;
+        }
         try {
             // -q stripped the [WARNING] prefix the grep below keys on,
             // letting javadoc "reference not found" warnings slip through
             // preflight (see ike-issues #178). -B keeps output non-interactive.
             Process proc = new ProcessBuilder(
-                    "mvn", "-B",
-                    "compile", "javadoc:jar",
-                    "-DskipTests",
-                    "-DfailOnError=false",
-                    "-DfailOnWarnings=false")
+                    ctx.childMaven().command(mvnw, "-B",
+                            "compile", "javadoc:jar",
+                            "-DskipTests",
+                            "-DfailOnError=false",
+                            "-DfailOnWarnings=false"))
                     .directory(gitRoot)
                     .redirectErrorStream(true)
                     .start();

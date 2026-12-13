@@ -140,7 +140,7 @@ public class LandingPageRegistrationReconciler implements SiteReconciler {
 
         try {
             OrgSiteSupport.registerProject(
-                    ctx.gitRoot(), ctx.log(),
+                    ctx.gitRoot(), ctx.log(), ctx.childMaven(),
                     ctx.srcRepoUrl(), ctx.pubRepoUrl(),
                     ctx.srcBranch(), ctx.pubBranch(),
                     ctx.projectId(),
@@ -178,7 +178,7 @@ public class LandingPageRegistrationReconciler implements SiteReconciler {
         }
         try {
             OrgSiteSupport.deregisterProject(
-                    ctx.log(),
+                    ctx.log(), ctx.childMaven(),
                     ctx.srcRepoUrl(), ctx.pubRepoUrl(),
                     ctx.srcBranch(), ctx.pubBranch(),
                     ctx.projectId());

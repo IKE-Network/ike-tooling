@@ -1,5 +1,6 @@
 package network.ike.plugin.release;
 
+import network.ike.plugin.ChildMaven;
 import org.apache.maven.api.plugin.Log;
 
 import java.io.File;
@@ -24,6 +25,11 @@ import java.io.File;
  * dereference it; those that do are guaranteed to run only after
  * refinement.
  *
+ * <p>Every Maven the release starts runs on the caller's settings
+ * and local repository: build its command with {@link #mvn(String...)},
+ * which puts {@code childMaven}'s arguments between the wrapper and
+ * the goals (IKE-Network/ike-issues#1469).
+ *
  * <p>Carved out of {@code ReleaseDraftMojo} during the Phase 4 P2
  * prep commit (IKE-Network/ike-issues#489). Mutable per-invocation
  * state (deploy attempt counts, async-spawn paths, etc.) lives on
@@ -36,8 +42,20 @@ import java.io.File;
  *                until refined post-ReleasePrep via {@link #withMvnw(File)}
  * @param log     the Maven plugin logger
  * @param request the user-supplied release inputs
+ * @param childMaven the caller's settings and local repository, for
+ *                every Maven the release starts
+ *                ({@link ChildMaven#NONE} when the caller set none)
  */
-public record ReleaseContext(File gitRoot, File mvnw, Log log, ReleaseRequest request) {
+public record ReleaseContext(File gitRoot, File mvnw, Log log, ReleaseRequest request,
+                             ChildMaven childMaven) {
+
+    /**
+     * Normalizes a {@code null} {@code childMaven} to
+     * {@link ChildMaven#NONE}.
+     */
+    public ReleaseContext {
+        childMaven = childMaven != null ? childMaven : ChildMaven.NONE;
+    }
 
     /**
      * Returns a copy of this context with {@code mvnw} replaced.
@@ -50,6 +68,21 @@ public record ReleaseContext(File gitRoot, File mvnw, Log log, ReleaseRequest re
      *         {@code log}, and {@code request}, and the given {@code mvnw}
      */
     public ReleaseContext withMvnw(File mvnw) {
-        return new ReleaseContext(gitRoot, mvnw, log, request);
+        return new ReleaseContext(gitRoot, mvnw, log, request, childMaven);
+    }
+
+    /**
+     * The command line of a Maven the release starts at
+     * {@code gitRoot}: the wrapper, the caller's settings and local
+     * repository ({@link ChildMaven#arguments()}), then
+     * {@code goals}.
+     *
+     * <p>Only after {@link #withMvnw(File)} has refined the context.
+     *
+     * @param goals the child's goals and options
+     * @return the command, ready for {@code ReleaseSupport.exec}
+     */
+    public String[] mvn(String... goals) {
+        return childMaven.command(mvnw, goals);
     }
 }

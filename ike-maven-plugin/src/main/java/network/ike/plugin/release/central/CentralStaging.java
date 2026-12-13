@@ -1,5 +1,6 @@
 package network.ike.plugin.release.central;
 
+import network.ike.plugin.ChildMaven;
 import network.ike.plugin.ReleaseSupport;
 import org.apache.maven.api.plugin.Log;
 import org.apache.maven.api.plugin.MojoException;
@@ -82,6 +83,8 @@ public final class CentralStaging {
      *                   artifacts (walked for
      *                   {@code target/generated-bom.xml} outputs)
      * @param mvnw       the Maven wrapper used for the re-sign deploy
+     * @param childMaven the caller's settings and local repository for
+     *                   that deploy (IKE-Network/ike-issues#1469)
      * @param stagingDir the {@code staging-deploy} directory holding
      *                   the staged stub POMs
      * @return the number of BOMs swapped
@@ -90,7 +93,8 @@ public final class CentralStaging {
      *         verify
      */
     public static int swapGeneratedBoms(Log log, File buildRoot,
-                                        File mvnw, Path stagingDir) {
+                                        File mvnw, ChildMaven childMaven,
+                                        Path stagingDir) {
         int swapped = 0;
         try {
             for (GeneratedBomSwap.Swap swap
@@ -99,13 +103,13 @@ public final class CentralStaging {
                 log.info("  swapped generated BOM into "
                         + stagingDir.relativize(swap.stagedPom()));
                 ReleaseSupport.exec(buildRoot, log,
-                        mvnw.getAbsolutePath(),
-                        "gpg:sign-and-deploy-file", "-N", "-B",
-                        "-P", "signArtifacts",
-                        "-Durl=file://" + stagingDir.toAbsolutePath(),
-                        "-Dfile=" + swap.generatedBom().toAbsolutePath(),
-                        "-DpomFile=" + swap.generatedBom().toAbsolutePath(),
-                        "-Dpackaging=pom");
+                        childMaven.command(mvnw,
+                                "gpg:sign-and-deploy-file", "-N", "-B",
+                                "-P", "signArtifacts",
+                                "-Durl=file://" + stagingDir.toAbsolutePath(),
+                                "-Dfile=" + swap.generatedBom().toAbsolutePath(),
+                                "-DpomFile=" + swap.generatedBom().toAbsolutePath(),
+                                "-Dpackaging=pom"));
                 String problem = GeneratedBomSwap.verify(swap);
                 if (problem != null) {
                     throw new MojoException(

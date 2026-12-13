@@ -35,6 +35,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
+import java.util.stream.Collectors;
 
 /**
  * Full release: build, deploy, tag, merge, and bump to next SNAPSHOT.
@@ -400,7 +401,10 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 nexusDeployMaxAttempts, nexusDeployBackoffSeconds, skipNexusDeploy,
                 centralDeployMaxAttempts, centralDeployBackoffSeconds, skipCentralDeploy,
                 centralDeployAsync, centralSentinelDir, issueRepo, ignoreWarnings);
-        ReleaseContext earlyCtx = new ReleaseContext(gitRoot, null, getLog(), request);
+        // Every Maven the release starts runs on this Maven's settings
+        // and local repository (IKE-Network/ike-issues#1469).
+        ReleaseContext earlyCtx = new ReleaseContext(gitRoot, null, getLog(), request,
+                ChildMaven.of(getSession(), getLog()));
 
         // ── Prep phase: B3–B12 (clean worktree, preflight, javadoc,
         //    SNAPSHOT scan, foundation bake, upstream alignment,
@@ -463,7 +467,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
             if (publishSite) {
                 // 1. Verify (generates JaCoCo coverage data)
                 ReleaseSupport.exec(gitRoot, getLog(),
-                        mvnw.getAbsolutePath(), "verify", "-B", "-T", "1");
+                        ctx.mvn("verify", "-B", "-T", "1"));
 
                 // 2. Generate release history XHTML for site inclusion
                 try {
@@ -486,7 +490,6 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 //    "X-SNAPSHOT bootstrap (2 of 2)" comment on the
                 //    pre-flight site invocation for the full pattern.
                 List<String> buildArgs = new ArrayList<>();
-                buildArgs.add(mvnw.getAbsolutePath());
                 buildArgs.add("site");
                 buildArgs.add("-B");
                 buildArgs.add("-T");
@@ -494,13 +497,13 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 buildArgs.add("-Drelease.bootstrap.version=" + oldVersion);
                 if (nonRecursiveSite) buildArgs.add("-N");
                 ReleaseSupport.exec(gitRoot, getLog(),
-                        buildArgs.toArray(new String[0]));
+                        ctx.mvn(buildArgs.toArray(new String[0])));
 
                 // 4. Inject breadcrumbs into JaCoCo reports
                 getLog().info("Injecting breadcrumbs into JaCoCo reports...");
                 ReleaseSupport.exec(gitRoot, getLog(),
-                        mvnw.getAbsolutePath(), "network.ike.tooling:ike-maven-plugin:inject-breadcrumb",
-                        "-B", "-T", "1");
+                        ctx.mvn("network.ike.tooling:ike-maven-plugin:inject-breadcrumb",
+                                "-B", "-T", "1"));
 
                 // 4b. Overlay IKE green theme on generated Javadoc apidocs
                 //     (IKE-Network/ike-issues#518). Writes
@@ -509,8 +512,8 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 //     link both.
                 getLog().info("Injecting IKE theme into Javadoc apidocs...");
                 ReleaseSupport.exec(gitRoot, getLog(),
-                        mvnw.getAbsolutePath(), "network.ike.tooling:ike-maven-plugin:inject-javadoc-theme",
-                        "-B", "-T", "1");
+                        ctx.mvn("network.ike.tooling:ike-maven-plugin:inject-javadoc-theme",
+                                "-B", "-T", "1"));
 
                 // 5. Stage site (packages for deploy)
                 // Clean target/staging/ first — stale content from
@@ -530,7 +533,6 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 // -Drelease.bootstrap.version: X-SNAPSHOT bootstrap
                 // (see pre-flight site invocation for full pattern).
                 List<String> stageArgs = new ArrayList<>();
-                stageArgs.add(mvnw.getAbsolutePath());
                 stageArgs.add("site:stage");
                 stageArgs.add("-B");
                 stageArgs.add("-T");
@@ -538,7 +540,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 stageArgs.add("-Drelease.bootstrap.version=" + oldVersion);
                 if (nonRecursiveSite) stageArgs.add("-N");
                 ReleaseSupport.exec(gitRoot, getLog(),
-                        stageArgs.toArray(new String[0]));
+                        ctx.mvn(stageArgs.toArray(new String[0])));
 
                 // 6. Publish to gh-pages (while target/staging/ exists).
                 // Best-effort — failures warn but don't block Nexus
@@ -590,10 +592,9 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                         // pushed to gh-pages above, so opt out of the
                         // DeployedSiteReconciler with -DupdateSite=false.
                         ReleaseSupport.exec(gitRoot, getLog(),
-                                mvnw.getAbsolutePath(),
-                                IkeGoal.SITE_PUBLISH.qualified(),
-                                "-DupdateSite=false",
-                                "-B");
+                                ctx.mvn(IkeGoal.SITE_PUBLISH.qualified(),
+                                        "-DupdateSite=false",
+                                        "-B"));
                     } catch (Exception e) {
                         getLog().warn("  ⚠ Org-site registration "
                                 + "failed (non-fatal): " + e.getMessage());
@@ -890,7 +891,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         String centralStageGoal = ownPluginCoordinates()
                 + ":" + IkeGoal.NAME_CENTRAL_STAGE;
         String script = renderRetryScript(
-                gitRoot.toPath(), mvnw.toPath(),
+                gitRoot.toPath(), mvnw.toPath(), ctx.childMaven().arguments(),
                 centralOutcome.sentinelPath(), centralOutcome.logPath(),
                 artifactId, releaseVersion, centralStageGoal,
                 centralDeployMaxAttempts, backoff, now);
@@ -967,6 +968,17 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
     }
 
     /**
+     * One argument as a POSIX shell word: single-quoted, with any
+     * single quote inside closed, escaped and reopened.
+     *
+     * @param argument the argument
+     * @return the quoted word
+     */
+    static String shellQuote(String argument) {
+        return "'" + argument.replace("'", "'\\''") + "'";
+    }
+
+    /**
      * Render the bash retry-loop script that runs
      * {@code jreleaser:deploy} with bounded retries and rewrites
      * the sentinel on each transition. Static + side-effect-free
@@ -997,6 +1009,11 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
      *
      * @param gitRoot       absolute repository root
      * @param mvnw          absolute path to the Maven wrapper
+     * @param mvnwArgs      the caller's settings and local repository
+     *                      ({@link ChildMaven#arguments()}), put ahead of
+     *                      the goals of every {@code $MVNW} run so the
+     *                      detached deploy resolves as the release did
+     *                      (IKE-Network/ike-issues#1469); may be empty
      * @param sentinel      absolute path to the sentinel file
      * @param log           absolute path to the deploy log file
      * @param artifactId       project artifactId
@@ -1018,6 +1035,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
      * @return the script source
      */
     static String renderRetryScript(Path gitRoot, Path mvnw,
+                                     List<String> mvnwArgs,
                                      Path sentinel, Path log,
                                      String artifactId, String version,
                                      String centralStageGoal,
@@ -1028,6 +1046,9 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
             if (i > 0) backoffArr.append(' ');
             backoffArr.append(backoff[i]);
         }
+        String mvnwArgsArr = mvnwArgs.stream()
+                .map(ReleaseDraftMojo::shellQuote)
+                .collect(Collectors.joining(" "));
         // The script is intentionally explicit (no Maven helpers) so a
         // human can read it, run it directly to debug, or copy the
         // jreleaser:deploy line for a manual retry.
@@ -1045,6 +1066,10 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 LOG="%s"
                 GIT_ROOT="%s"
                 MVNW="%s"
+                # The release's own settings and local repository (#1469).
+                # Expanded as ${MVNW_ARGS[@]+"${MVNW_ARGS[@]}"} so an empty
+                # array passes nothing under set -u, on bash 3.2 as well.
+                MVNW_ARGS=(%s)
                 CENTRAL_STAGE_GOAL="%s"
                 MAX_ATTEMPTS=%d
                 BACKOFFS=(%s)
@@ -1115,7 +1140,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                   local attempt_log="$WORKTREE/target/jreleaser-cycle-$ATTEMPTS.log"
                   # Step 1: stage signed artifacts to the worktree's
                   # target/staging-deploy.
-                  if ! (cd "$WORKTREE" && "$MVNW" clean deploy -B -T 1 \\
+                  if ! (cd "$WORKTREE" && "$MVNW" ${MVNW_ARGS[@]+"${MVNW_ARGS[@]}"} clean deploy -B -T 1 \\
                       -P release,signArtifacts \\
                       -DaltDeploymentRepository=local::file://"$WORKTREE/target/staging-deploy") >> "$LOG" 2>&1; then
                     echo "[$(date)] Stage failed on cycle $ATTEMPTS" >> "$LOG"
@@ -1128,7 +1153,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                   # version-pinned to the plugin that rendered this
                   # script; the worktree's own plugin pin may lag one
                   # release behind.
-                  if ! (cd "$WORKTREE" && "$MVNW" -N -B \\
+                  if ! (cd "$WORKTREE" && "$MVNW" ${MVNW_ARGS[@]+"${MVNW_ARGS[@]}"} -N -B \\
                       "$CENTRAL_STAGE_GOAL" \\
                       "-Dike.central.buildRoot=$WORKTREE" \\
                       "-Dike.central.stagingDir=$WORKTREE/target/staging-deploy") >> "$LOG" 2>&1; then
@@ -1137,7 +1162,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                   fi
                   # Step 3: upload via JReleaser. Capture to per-cycle
                   # log for validation.
-                  if ! (cd "$WORKTREE" && "$MVNW" jreleaser:deploy -N -B) > "$attempt_log" 2>&1; then
+                  if ! (cd "$WORKTREE" && "$MVNW" ${MVNW_ARGS[@]+"${MVNW_ARGS[@]}"} jreleaser:deploy -N -B) > "$attempt_log" 2>&1; then
                     cat "$attempt_log" >> "$LOG"
                     echo "[$(date)] JReleaser upload failed on cycle $ATTEMPTS" >> "$LOG"
                     return 1
@@ -1200,6 +1225,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                     log.toAbsolutePath(),
                     gitRoot.toAbsolutePath(),
                     mvnw.toAbsolutePath(),
+                    mvnwArgsArr,
                     centralStageGoal,
                     maxAttempts, backoffArr);
     }

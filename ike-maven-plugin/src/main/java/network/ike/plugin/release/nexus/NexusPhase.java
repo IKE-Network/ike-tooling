@@ -52,7 +52,6 @@ public final class NexusPhase {
      */
     public NexusOutcome execute() throws MojoException {
         File gitRoot = ctx.gitRoot();
-        File mvnw = ctx.mvnw();
         int maxAttempts = ctx.request().nexusDeployMaxAttempts();
         int[] backoff = RetrySchedule.parseSeconds(
                 "ike.deploy.nexus.backoffSeconds",
@@ -71,8 +70,8 @@ public final class NexusPhase {
                     + attempt + "/" + maxAttempts + ")...");
             try {
                 ReleaseSupport.exec(gitRoot, ctx.log(),
-                        mvnw.getAbsolutePath(), "clean", "deploy",
-                        "-B", "-T", "1", "-P", "release,signArtifacts");
+                        ctx.mvn("clean", "deploy",
+                                "-B", "-T", "1", "-P", "release,signArtifacts"));
                 return outcome.withSucceeded(true);
             } catch (MojoException e) {
                 last = e;

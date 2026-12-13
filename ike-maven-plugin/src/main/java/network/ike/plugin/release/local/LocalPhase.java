@@ -155,7 +155,7 @@ public final class LocalPhase {
             return;
         }
         ReleaseSupport.exec(ctx.gitRoot(), ctx.log(),
-                ctx.mvnw().getAbsolutePath(), "clean", "install", "-B", "-T", "1");
+                ctx.mvn("clean", "install", "-B", "-T", "1"));
     }
 
     /**
@@ -215,7 +215,6 @@ public final class LocalPhase {
         }
         ctx.log().info("Building site (pre-flight check)...");
         List<String> siteArgs = new ArrayList<>();
-        siteArgs.add(ctx.mvnw().getAbsolutePath());
         siteArgs.add("site");
         siteArgs.add("site:stage");
         siteArgs.add("-B");
@@ -226,7 +225,7 @@ public final class LocalPhase {
             siteArgs.add("-N");
         }
         ReleaseSupport.exec(ctx.gitRoot(), ctx.log(),
-                siteArgs.toArray(new String[0]));
+                ctx.mvn(siteArgs.toArray(new String[0])));
     }
 
     /**
@@ -343,7 +342,7 @@ public final class LocalPhase {
         // ike:* goal (or an ike:release-cascade walk to the next
         // member) without a manual `mvn install` first.
         ReleaseSupport.exec(gitRoot, ctx.log(),
-                ctx.mvnw().getAbsolutePath(), "clean", "install", "-B", "-T", "1");
+                ctx.mvn("clean", "install", "-B", "-T", "1"));
 
         ReleaseSupport.exec(gitRoot, ctx.log(), "git", "add", "pom.xml");
         ReleaseSupport.exec(gitRoot, ctx.log(),

@@ -127,19 +127,19 @@ public final class CentralPhase {
                 .resolve("target").resolve("staging-deploy");
         ctx.log().info("Staging signed artifacts for Maven Central...");
         ReleaseSupport.exec(gitRoot, ctx.log(),
-                mvnw.getAbsolutePath(), "clean", "deploy", "-B", "-T", "1",
-                "-P", "release,signArtifacts",
-                "-DaltDeploymentRepository=local::file://"
-                        + stagingDir.toAbsolutePath());
+                ctx.mvn("clean", "deploy", "-B", "-T", "1",
+                        "-P", "release,signArtifacts",
+                        "-DaltDeploymentRepository=local::file://"
+                                + stagingDir.toAbsolutePath()));
         CentralStaging.pruneBuildPoms(ctx.log(), stagingDir);
         CentralStaging.swapGeneratedBoms(ctx.log(), gitRoot, mvnw,
-                stagingDir);
+                ctx.childMaven(), stagingDir);
         ctx.log().info("Uploading bundle via JReleaser...");
         // -N (non-recursive): jreleaser:deploy runs once, at the reactor
         // root, uploading the whole staging directory as a single bundle.
         // Without it the goal runs per module — the first invocation
         // publishes everything, the rest fail "artifacts already deployed".
         ReleaseSupport.exec(gitRoot, ctx.log(),
-                mvnw.getAbsolutePath(), "jreleaser:deploy", "-N", "-B");
+                ctx.mvn("jreleaser:deploy", "-N", "-B"));
     }
 }

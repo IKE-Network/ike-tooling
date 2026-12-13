@@ -109,8 +109,11 @@ public class StarterSetCreatePublishMojo extends StarterSetCreateParameters
             log.warn("Verification build skipped (-DskipVerify) — build the project before first use.");
         } else {
             log.info("Verifying the generated project (mvn test) ...");
-            run(target, Path.of(System.getProperty("maven.home"), "bin", "mvn").toString(),
-                    "test", "-q");
+            // On this Maven's settings and local repository
+            // (IKE-Network/ike-issues#1469).
+            run(target, ChildMaven.of(session, log).command(
+                    Path.of(System.getProperty("maven.home"), "bin", "mvn").toString(),
+                    "test", "-q"));
             log.info("Verification build green.");
         }
 

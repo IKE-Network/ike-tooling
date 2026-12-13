@@ -39,6 +39,21 @@ import java.nio.file.attribute.BasicFileAttributes;
  *
  * <p>All subprocess invocations use {@link ProcessBuilder} — no
  * library dependencies beyond the JDK and maven-plugin-api.
+ *
+ * <p><b>A Maven started here gets its caller's settings only through
+ * its command line.</b> A subprocess inherits this JVM's environment
+ * (plus {@code IKE_VCS_CONTEXT}) and nothing of the calling Maven's
+ * command line, so a child Maven started with only its goals reads
+ * the settings of whichever user runs it — not the caller's
+ * {@code -s} — and that user's local repository — not the caller's
+ * {@code -Dmaven.repo.local}. Build every child Maven's command with
+ * {@link ChildMaven#command(String, String...)}, from a
+ * {@link ChildMaven#of ChildMaven read from the goal's session}: it
+ * puts the caller's user settings file, installation and project
+ * settings files and local repository on the child's command line
+ * when the caller set them, and nothing else (the caller's other
+ * {@code -D} values and its profiles stay with each call site).
+ * IKE-Network/ike-issues#1469.
  */
 public class ReleaseSupport {
 
@@ -102,6 +117,11 @@ public class ReleaseSupport {
     /**
      * Run a command, inherit IO so output streams to the Maven console.
      * Throws on non-zero exit code.
+     *
+     * <p>The command runs as given: a child Maven gets its caller's
+     * settings and local repository only if {@code command} carries
+     * them — build it with {@link ChildMaven#command(String, String...)}
+     * (IKE-Network/ike-issues#1469).
      *
      * @param workDir working directory for the subprocess
      * @param log     Maven logger for output routing

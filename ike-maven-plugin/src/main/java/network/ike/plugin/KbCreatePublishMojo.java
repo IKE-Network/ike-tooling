@@ -89,7 +89,10 @@ public class KbCreatePublishMojo extends KbCreateParameters implements org.apach
             } else {
                 log.info("Validating the new project (./mvnw validate) …");
                 try {
-                    KbCreateSupport.run(log, target, wrapper(target), "-B", "-q", "validate");
+                    // On this Maven's settings and local repository
+                    // (IKE-Network/ike-issues#1469).
+                    KbCreateSupport.run(log, target, ChildMaven.of(session, log)
+                            .command(wrapper(target), "-B", "-q", "validate"));
                 } catch (MojoException failed) {
                     throw plan.mirrorNote()
                             .map(note -> new MojoException(failed.getMessage() + System.lineSeparator() + note, failed))

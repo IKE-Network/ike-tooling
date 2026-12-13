@@ -125,8 +125,11 @@ public class DeployedSiteReconciler implements SiteReconciler {
         // Build + stage in a single mvnw invocation. Mirrors the pre-#398
         // DeploySiteDraftMojo path: `mvn site site:stage` produces
         // target/staging/ from which we force-push to gh-pages.
+        // On the caller's settings and local repository: the site build
+        // resolves what the caller's build just deployed
+        // (IKE-Network/ike-issues#1469).
         ReleaseSupport.exec(gitRoot, ctx.log(),
-                mvnw.getAbsolutePath(), "site", "site:stage", "-B");
+                ctx.childMaven().command(mvnw, "site", "site:stage", "-B"));
 
         String remoteUrl = ReleaseSupport.getRemoteUrl(gitRoot, "origin");
         if (remoteUrl == null) {

@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -64,7 +65,8 @@ class ReleaseDraftMojoAsyncScriptTest {
         //     fails "artifacts already deployed".
         // -B: batch mode, no interactive prompts.
         String script = render();
-        assertThat(script).contains("\"$MVNW\" jreleaser:deploy -N -B");
+        assertThat(script).contains(
+                "\"$MVNW\" ${MVNW_ARGS[@]+\"${MVNW_ARGS[@]}\"} jreleaser:deploy -N -B");
     }
 
     @Test
@@ -100,7 +102,7 @@ class ReleaseDraftMojoAsyncScriptTest {
         // pom on the main worktree.
         String script = render();
         assertThat(script).contains("cd \"$WORKTREE\"")
-                .contains("\"$MVNW\" clean deploy -B -T 1")
+                .contains("\"$MVNW\" ${MVNW_ARGS[@]+\"${MVNW_ARGS[@]}\"} clean deploy -B -T 1")
                 .contains("-P release,signArtifacts")
                 .contains("-DaltDeploymentRepository=local::file://\"$WORKTREE/target/staging-deploy\"");
     }
@@ -139,6 +141,65 @@ class ReleaseDraftMojoAsyncScriptTest {
         assertThat(exit)
                 .as("bash -n output: %s", output)
                 .isZero();
+    }
+
+    // ── The release's settings reach every $MVNW run (#1469) ────────
+
+    @Test
+    void script_puts_the_callers_settings_ahead_of_every_maven_run() {
+        String script = render(List.of(
+                "-s", "/ci/build temp/ci-settings.xml",
+                "-Dmaven.repo.local=/ci/repo"));
+        assertThat(script).contains(
+                "MVNW_ARGS=('-s' '/ci/build temp/ci-settings.xml'"
+                        + " '-Dmaven.repo.local=/ci/repo')");
+        // Stage, central-stage and the JReleaser upload: all three.
+        String expansion = "\"$MVNW\" ${MVNW_ARGS[@]+\"${MVNW_ARGS[@]}\"} ";
+        assertThat(script.split(java.util.regex.Pattern.quote(expansion), -1))
+                .hasSize(4);
+        assertThat(script).doesNotContain("\"$MVNW\" clean")
+                .doesNotContain("\"$MVNW\" -N")
+                .doesNotContain("\"$MVNW\" jreleaser");
+    }
+
+    @Test
+    void script_with_no_caller_settings_passes_none() {
+        assertThat(render()).contains("MVNW_ARGS=()");
+    }
+
+    @Test
+    void script_expands_caller_settings_word_for_word_in_bash(
+            @TempDir Path tempDir) throws Exception {
+        // Each argument must reach Maven whole — a space or a quote in
+        // a path included — and an empty list must expand to nothing
+        // under set -u, on macOS's bash 3.2 as on a newer one.
+        List<String> args = List.of("-s", "/ci/build temp/it's.xml",
+                "-Dmaven.repo.local=/ci/a b");
+        assertThat(expand(tempDir, render(args))).isEqualTo(
+                "<-s>\n</ci/build temp/it's.xml>\n<-Dmaven.repo.local=/ci/a b>\n");
+        assertThat(expand(tempDir, render())).isEmpty();
+    }
+
+    /**
+     * Runs the script's own {@code MVNW_ARGS} line and its expansion in
+     * {@code /bin/bash} under {@code set -uo pipefail}, printing one
+     * {@code <word>} line per argument Maven would receive.
+     */
+    private static String expand(Path tempDir, String script)
+            throws Exception {
+        String line = script.lines()
+                .filter(l -> l.startsWith("MVNW_ARGS="))
+                .findFirst().orElseThrow();
+        Path probe = tempDir.resolve("expand.sh");
+        Files.writeString(probe, "set -uo pipefail\n" + line + "\n"
+                + "for word in ${MVNW_ARGS[@]+\"${MVNW_ARGS[@]}\"}; do"
+                + " printf '<%s>\\n' \"$word\"; done\n");
+        Process p = new ProcessBuilder("/bin/bash", probe.toString())
+                .redirectErrorStream(true)
+                .start();
+        String output = new String(p.getInputStream().readAllBytes());
+        assertThat(p.waitFor()).as("bash output: %s", output).isZero();
+        return output;
     }
 
     @Test
@@ -258,9 +319,19 @@ class ReleaseDraftMojoAsyncScriptTest {
     }
 
     private static String render(int maxAttempts, int[] backoff) {
+        return render(maxAttempts, backoff, List.of());
+    }
+
+    private static String render(List<String> mvnwArgs) {
+        return render(5, new int[]{60, 300, 900, 1800, 3600}, mvnwArgs);
+    }
+
+    private static String render(int maxAttempts, int[] backoff,
+                                 List<String> mvnwArgs) {
         return ReleaseDraftMojo.renderRetryScript(
                 Paths.get("/repo/ike-tooling"),
                 Paths.get("/repo/ike-tooling/mvnw"),
+                mvnwArgs,
                 Paths.get("/tmp/cache/ike-tooling-197.properties"),
                 Paths.get("/tmp/cache/ike-tooling-197.log"),
                 "ike-tooling", "197",

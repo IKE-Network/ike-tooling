@@ -1,6 +1,7 @@
 package network.ike.plugin;
 
 import network.ike.plugin.release.central.CentralStaging;
+import org.apache.maven.api.Session;
 import org.apache.maven.api.di.Inject;
 import org.apache.maven.api.plugin.Log;
 import org.apache.maven.api.plugin.Mojo;
@@ -45,6 +46,10 @@ public class CentralStageMojo implements Mojo {
     @Inject
     Log log;
 
+    /** The session, for the settings the re-sign deploy runs on (#1469). */
+    @Inject
+    Session session;
+
     /** @return the injected Maven logger */
     Log getLog() { return log; }
 
@@ -79,7 +84,7 @@ public class CentralStageMojo implements Mojo {
         }
         CentralStaging.pruneBuildPoms(getLog(), staging);
         CentralStaging.swapGeneratedBoms(getLog(), root.toFile(), mvnw,
-                staging);
+                ChildMaven.of(session, getLog()), staging);
     }
 
     /**

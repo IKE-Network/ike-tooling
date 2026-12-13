@@ -1,5 +1,6 @@
 package network.ike.plugin.reconcile;
 
+import network.ike.plugin.ChildMaven;
 import org.apache.maven.api.plugin.Log;
 
 import java.io.File;
@@ -28,6 +29,9 @@ import java.io.File;
  * @param pubBranch         branch in the org-site publish repo
  * @param options           user-supplied flag values
  * @param log               Maven logger for reconciler output
+ * @param childMaven        the caller's settings and local repository,
+ *                          for every Maven a reconciler starts
+ *                          (IKE-Network/ike-issues#1469)
  */
 public record SiteContext(
         File gitRoot,
@@ -42,5 +46,6 @@ public record SiteContext(
         String pubRepoUrl,
         String pubBranch,
         SiteReconcilerOptions options,
-        Log log) {
+        Log log,
+        ChildMaven childMaven) {
 }

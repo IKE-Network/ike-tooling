@@ -46,6 +46,13 @@ public class IkeSiteDraftMojo implements org.apache.maven.api.plugin.Mojo {
     private org.apache.maven.api.plugin.Log log;
 
     /**
+     * The session, read for the settings and local repository every
+     * Maven the goal starts runs on (IKE-Network/ike-issues#1469).
+     */
+    @org.apache.maven.api.di.Inject
+    private org.apache.maven.api.Session session;
+
+    /**
      * Access the Maven logger.
      *
      * @return the logger
@@ -235,7 +242,8 @@ public class IkeSiteDraftMojo implements org.apache.maven.api.plugin.Mojo {
                 resolvedName, resolvedDescription,
                 resolvedSiteUrl, resolvedGithub,
                 srcRepo, srcBranch, pubRepo, pubBranch,
-                readReconcilerOptions(), getLog());
+                readReconcilerOptions(), getLog(),
+                ChildMaven.of(session, getLog()));
     }
 
     /**

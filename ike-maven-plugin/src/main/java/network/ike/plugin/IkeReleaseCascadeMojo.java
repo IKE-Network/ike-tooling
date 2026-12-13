@@ -281,13 +281,16 @@ public class IkeReleaseCascadeMojo extends AbstractGoalMojo {
         }
 
         File mvnw = ReleaseSupport.resolveMavenWrapper(dir, getLog());
-        String mvn = mvnw.getAbsolutePath();
+        // Each member's build and release runs on this Maven's settings
+        // and local repository (IKE-Network/ike-issues#1469).
+        ChildMaven childMaven = ChildMaven.of(getSession(), getLog());
 
         if (!skipPreInstall) {
             getLog().info("  Seeding ~/.m2 with the current SNAPSHOT...");
             try {
                 ReleaseSupport.exec(dir, getLog(),
-                        mvn, "install", "-DskipTests", "-T", "4", "-B");
+                        childMaven.command(mvnw,
+                                "install", "-DskipTests", "-T", "4", "-B"));
             } catch (RuntimeException e) {
                 getLog().warn("  Pre-install failed (continuing —"
                         + " release-publish will surface a real"
@@ -299,7 +302,8 @@ public class IkeReleaseCascadeMojo extends AbstractGoalMojo {
                 + IkeGoal.RELEASE_PUBLISH.qualified() + "...");
         try {
             ReleaseSupport.exec(dir, getLog(),
-                    mvn, IkeGoal.RELEASE_PUBLISH.qualified(), "-B");
+                    childMaven.command(mvnw,
+                            IkeGoal.RELEASE_PUBLISH.qualified(), "-B"));
             getLog().info("  ✓ Released " + name);
             getLog().info("");
             return new Outcome(name, Kind.RELEASED, null);
