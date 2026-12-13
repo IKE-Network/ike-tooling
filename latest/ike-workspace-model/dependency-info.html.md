@@ -1,6 +1,6 @@
 ---
-date_published: 2026-12-07
-date_modified: 2026-12-07
+date_published: 2026-12-12
+date_modified: 2026-12-12
 canonical_url: https://ike.network/ike-tooling/ike-workspace-model/dependency-info.html
 ---
 
@@ -12,14 +12,14 @@ canonical_url: https://ike.network/ike-tooling/ike-workspace-model/dependency-in
 <dependency>
   <groupId>network.ike.tooling</groupId>
   <artifactId>ike-workspace-model</artifactId>
-  <version>286</version>
+  <version>287</version>
 </dependency>
 ```
 
 ## [Apache Ivy](#apache-ivy)
 
 ```
-<dependency org="network.ike.tooling" name="ike-workspace-model" rev="286">
+<dependency org="network.ike.tooling" name="ike-workspace-model" rev="287">
   <artifact name="ike-workspace-model" type="jar" />
 </dependency>
 ```
@@ -28,24 +28,24 @@ canonical_url: https://ike.network/ike-tooling/ike-workspace-model/dependency-in
 
 ```
 @Grapes(
-@Grab(group='network.ike.tooling', module='ike-workspace-model', version='286')
+@Grab(group='network.ike.tooling', module='ike-workspace-model', version='287')
 )
 ```
 
 ## [Gradle/Grails](#gradle-grails)
 
 ```
-implementation 'network.ike.tooling:ike-workspace-model:286'
+implementation 'network.ike.tooling:ike-workspace-model:287'
 ```
 
 ## [Scala SBT](#scala-sbt)
 
 ```
-libraryDependencies += "network.ike.tooling" % "ike-workspace-model" % "286"
+libraryDependencies += "network.ike.tooling" % "ike-workspace-model" % "287"
 ```
 
 ## [Leiningen](#leiningen)
 
 ```
-[network.ike.tooling/ike-workspace-model "286"]
+[network.ike.tooling/ike-workspace-model "287"]
 ```
