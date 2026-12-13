@@ -746,7 +746,7 @@ public final class ReleasePrep {
 <span class="nc" id="L746">            ctx.log().info(&quot;    Running `mvnw &quot; + verifyGoal</span>
                     + &quot;` in sandbox: &quot; + sandbox);
 <span class="nc" id="L748">            ReleaseSupport.exec(sandbox, ctx.log(),</span>
-<span class="nc" id="L749">                    sandboxMvnw.getAbsolutePath(), verifyGoal, &quot;-B&quot;);</span>
+<span class="nc" id="L749">                    ctx.childMaven().command(sandboxMvnw, verifyGoal, &quot;-B&quot;));</span>
 <span class="nc" id="L750">            return true;</span>
 <span class="nc" id="L751">        } catch (IOException e) {</span>
 <span class="nc" id="L752">            ctx.log().warn(&quot;    Could not write bumped POM to sandbox: &quot;</span>
@@ -1355,48 +1355,61 @@ public final class ReleasePrep {
     }
 
     /**
-     * Runs {@code mvn compile javadoc:jar} at {@code gitRoot} to mirror
+     * Runs {@code mvnw compile javadoc:jar} at {@code gitRoot} to mirror
      * the release's javadoc path across every reactor module, and
      * returns every line matching {@code warning:} stripped of the
      * leading {@code [WARNING] } prefix.
      *
+     * &lt;p&gt;Starts the project's own wrapper, as every other Maven of the
+     * release does, on the caller's settings and local repository —
+     * not {@code mvn} from the {@code PATH} on its user's settings
+     * (IKE-Network/ike-issues#1469).
+     *
      * &lt;p&gt;Tolerates subprocess failure so the release does not abort on
      * an infrastructure issue (a real javadoc failure will resurface
-     * during the subsequent build phase).
+     * during the subsequent build phase). A missing wrapper is already
+     * an error of the preflight checks.
      */
     private List&lt;String&gt; collectJavadocWarnings(File gitRoot) {
-<span class="nc" id="L1368">        List&lt;String&gt; warnings = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L1374">        List&lt;String&gt; warnings = new ArrayList&lt;&gt;();</span>
+        File mvnw;
+        try {
+<span class="nc" id="L1377">            mvnw = ReleaseSupport.resolveMavenWrapper(gitRoot, ctx.log());</span>
+<span class="nc" id="L1378">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L1379">            ctx.log().debug(&quot;Javadoc preflight skipped: &quot; + e.getMessage());</span>
+<span class="nc" id="L1380">            return warnings;</span>
+<span class="nc" id="L1381">        }</span>
         try {
             // -q stripped the [WARNING] prefix the grep below keys on,
             // letting javadoc &quot;reference not found&quot; warnings slip through
             // preflight (see ike-issues #178). -B keeps output non-interactive.
-<span class="nc" id="L1373">            Process proc = new ProcessBuilder(</span>
-                    &quot;mvn&quot;, &quot;-B&quot;,
-                    &quot;compile&quot;, &quot;javadoc:jar&quot;,
-                    &quot;-DskipTests&quot;,
-                    &quot;-DfailOnError=false&quot;,
-                    &quot;-DfailOnWarnings=false&quot;)
-<span class="nc" id="L1379">                    .directory(gitRoot)</span>
-<span class="nc" id="L1380">                    .redirectErrorStream(true)</span>
-<span class="nc" id="L1381">                    .start();</span>
-<span class="nc" id="L1382">            try (BufferedReader reader = new BufferedReader(</span>
-<span class="nc" id="L1383">                    new InputStreamReader(proc.getInputStream(),</span>
+<span class="nc" id="L1386">            Process proc = new ProcessBuilder(</span>
+<span class="nc" id="L1387">                    ctx.childMaven().command(mvnw, &quot;-B&quot;,</span>
+                            &quot;compile&quot;, &quot;javadoc:jar&quot;,
+                            &quot;-DskipTests&quot;,
+                            &quot;-DfailOnError=false&quot;,
+                            &quot;-DfailOnWarnings=false&quot;))
+<span class="nc" id="L1392">                    .directory(gitRoot)</span>
+<span class="nc" id="L1393">                    .redirectErrorStream(true)</span>
+<span class="nc" id="L1394">                    .start();</span>
+<span class="nc" id="L1395">            try (BufferedReader reader = new BufferedReader(</span>
+<span class="nc" id="L1396">                    new InputStreamReader(proc.getInputStream(),</span>
                             StandardCharsets.UTF_8))) {
                 String line;
-<span class="nc bnc" id="L1386" title="All 2 branches missed.">                while ((line = reader.readLine()) != null) {</span>
-<span class="nc bnc" id="L1387" title="All 2 branches missed.">                    if (!line.contains(&quot;warning:&quot;)) {</span>
-<span class="nc" id="L1388">                        continue;</span>
+<span class="nc bnc" id="L1399" title="All 2 branches missed.">                while ((line = reader.readLine()) != null) {</span>
+<span class="nc bnc" id="L1400" title="All 2 branches missed.">                    if (!line.contains(&quot;warning:&quot;)) {</span>
+<span class="nc" id="L1401">                        continue;</span>
                     }
-<span class="nc" id="L1390">                    warnings.add(line.replaceFirst(</span>
-<span class="nc" id="L1391">                            &quot;^\\[WARNING\\] &quot;, &quot;&quot;).strip());</span>
+<span class="nc" id="L1403">                    warnings.add(line.replaceFirst(</span>
+<span class="nc" id="L1404">                            &quot;^\\[WARNING\\] &quot;, &quot;&quot;).strip());</span>
                 }
             }
-<span class="nc" id="L1394">            proc.waitFor();</span>
-<span class="nc" id="L1395">        } catch (IOException | InterruptedException e) {</span>
-<span class="nc" id="L1396">            ctx.log().debug(&quot;Javadoc preflight subprocess failed: &quot;</span>
-<span class="nc" id="L1397">                    + e.getMessage());</span>
-<span class="nc" id="L1398">        }</span>
-<span class="nc" id="L1399">        return warnings;</span>
+<span class="nc" id="L1407">            proc.waitFor();</span>
+<span class="nc" id="L1408">        } catch (IOException | InterruptedException e) {</span>
+<span class="nc" id="L1409">            ctx.log().debug(&quot;Javadoc preflight subprocess failed: &quot;</span>
+<span class="nc" id="L1410">                    + e.getMessage());</span>
+<span class="nc" id="L1411">        }</span>
+<span class="nc" id="L1412">        return warnings;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

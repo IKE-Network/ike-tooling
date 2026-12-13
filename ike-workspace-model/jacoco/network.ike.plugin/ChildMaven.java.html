@@ -1,0 +1,343 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang=""><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="stylesheet" href="jacoco-resources/ike-theme.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChildMaven.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><a href="../index.html" style="font-weight:bold;margin-right:8px">← Project Site</a> | <span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">IKE Workspace Model</a> &gt; <a href="index.source.html" class="el_package">network.ike.plugin</a> &gt; <span class="el_source">ChildMaven.java</span></div><h1>ChildMaven.java</h1><pre class="source lang-java linenums">package network.ike.plugin;
+
+import org.apache.maven.api.Session;
+import org.apache.maven.api.plugin.Log;
+
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+/**
+ * The caller's settings and local repository, as a Maven that an IKE
+ * goal starts must be given them (IKE-Network/ike-issues#1469).
+ *
+ * &lt;p&gt;A Maven an IKE goal starts — {@code mvnw site site:stage} under
+ * {@code ike:site-publish}, a member's {@code ike:release-publish}
+ * under {@code ws:release-publish}, and the rest — is a new process.
+ * It does not inherit the caller's command line, so without this it
+ * reads the settings of whichever user runs it, not the {@code -s} the
+ * caller was given, and resolves into that user's
+ * {@code ~/.m2/repository}, not the caller's
+ * {@code -Dmaven.repo.local}. When the two differ, the halves of one
+ * goal resolve from different repositories.
+ *
+ * &lt;p&gt;A child gets the caller's values &lt;em&gt;that the caller set&lt;/em&gt;,
+ * and nothing else:
+ * &lt;ul&gt;
+ *   &lt;li&gt;the user settings file, when it is not the user's own
+ *       {@code ~/.m2/settings.xml} ({@code -s} or
+ *       {@code -Dmaven.user.settings}), passed as {@code -s};&lt;/li&gt;
+ *   &lt;li&gt;the installation settings file, when it is not the running
+ *       Maven's own {@code conf/settings.xml} ({@code -is}), passed as
+ *       {@code -Dmaven.installation.settings};&lt;/li&gt;
+ *   &lt;li&gt;the project settings file, when it is not the project's own
+ *       {@code .mvn/settings.xml} ({@code -ps}), passed as
+ *       {@code -Dmaven.project.settings};&lt;/li&gt;
+ *   &lt;li&gt;the local repository, when the caller named one
+ *       ({@code -Dmaven.repo.local}), passed as
+ *       {@code -Dmaven.repo.local}.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * The caller's other {@code -D} values and its profiles are not
+ * passed: each call site names the ones its child needs, as a release
+ * names {@code -P release,signArtifacts}. A caller that set none of
+ * the four starts its children exactly as before.
+ *
+ * &lt;p&gt;Each value travels as its own command-line argument, so a path
+ * with a space is passed whole. Every level reads its own session, so
+ * a child that starts a Maven of its own passes the values on.
+ *
+ * &lt;p&gt;&lt;b&gt;How the settings files are read.&lt;/b&gt; Maven 4's API gives a
+ * plugin the local repository ({@link Session#getLocalRepository()})
+ * but not the settings files: under {@code -s} the
+ * {@code maven.user.settings} property still names
+ * {@code ~/.m2/settings.xml}. Maven keeps the files on its execution
+ * request, which a Maven 4 plugin cannot name — its class is not
+ * visible in a Maven 4 plugin's realm. {@link #of(Session, Log)}
+ * therefore reads them by reflection on the session object
+ * ({@code getMavenSession().getRequest().getUserSettingsFile()} and
+ * its siblings). If that ever fails, it warns and falls back to the
+ * {@code maven.*.settings} user properties alone.
+ *
+ * @param userSettings         the caller's user settings file, or
+ *                             {@code null} when it is the default
+ * @param installationSettings the caller's installation settings
+ *                             file, or {@code null} when it is the
+ *                             default
+ * @param projectSettings      the caller's project settings file, or
+ *                             {@code null} when it is the default
+ * @param localRepository      the caller's local repository, or
+ *                             {@code null} when the caller named none
+ */
+<span class="fc" id="L78">public record ChildMaven(Path userSettings, Path installationSettings,</span>
+                         Path projectSettings, Path localRepository) {
+
+    /** A child given nothing of its caller's: started as before #1469. */
+<span class="fc" id="L82">    public static final ChildMaven NONE = new ChildMaven(null, null, null, null);</span>
+
+    /** Maven's property for the user settings file. */
+    static final String USER_SETTINGS = &quot;maven.user.settings&quot;;
+
+    /** Maven's property for the installation settings file. */
+    static final String INSTALLATION_SETTINGS = &quot;maven.installation.settings&quot;;
+
+    /** Maven's property for the project settings file. */
+    static final String PROJECT_SETTINGS = &quot;maven.project.settings&quot;;
+
+    /** Maven's property for the local repository. */
+    static final String REPO_LOCAL = &quot;maven.repo.local&quot;;
+
+    /**
+     * The values a Maven started by the goal running in {@code session}
+     * must be given.
+     *
+     * &lt;p&gt;Never throws: with no session (a unit test) the result is
+     * {@link #NONE}; when the settings files cannot be read from the
+     * session it warns on {@code log} and keeps what the user
+     * properties say.
+     *
+     * @param session the running goal's session; may be {@code null}
+     * @param log     where a failure to read the settings files is
+     *                reported; may be {@code null}
+     * @return the caller's values a child gets
+     */
+    public static ChildMaven of(Session session, Log log) {
+<span class="pc bpc" id="L111" title="1 of 2 branches missed.">        if (session == null) {</span>
+<span class="fc" id="L112">            return NONE;</span>
+        }
+<span class="nc" id="L114">        Map&lt;String, String&gt; user = safe(session::getUserProperties);</span>
+<span class="nc" id="L115">        Map&lt;String, String&gt; system = safe(session::getSystemProperties);</span>
+<span class="nc" id="L116">        Path top = topDirectory(session);</span>
+
+<span class="nc" id="L118">        Path userFile = userProperty(user, USER_SETTINGS, top);</span>
+<span class="nc" id="L119">        Path installationFile = userProperty(user, INSTALLATION_SETTINGS, top);</span>
+<span class="nc" id="L120">        Path projectFile = userProperty(user, PROJECT_SETTINGS, top);</span>
+        try {
+<span class="nc" id="L122">            Object request = executionRequest(session);</span>
+<span class="nc bnc" id="L123" title="All 2 branches missed.">            if (userFile == null) {</span>
+<span class="nc" id="L124">                userFile = requestFile(request, &quot;getUserSettingsFile&quot;);</span>
+            }
+<span class="nc bnc" id="L126" title="All 2 branches missed.">            if (installationFile == null) {</span>
+<span class="nc" id="L127">                installationFile = requestFile(request, &quot;getInstallationSettingsFile&quot;);</span>
+            }
+<span class="nc bnc" id="L129" title="All 2 branches missed.">            if (projectFile == null) {</span>
+<span class="nc" id="L130">                projectFile = requestFile(request, &quot;getProjectSettingsFile&quot;);</span>
+            }
+<span class="nc" id="L132">        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {</span>
+<span class="nc bnc" id="L133" title="All 2 branches missed.">            if (log != null) {</span>
+<span class="nc" id="L134">                log.warn(&quot;Cannot read this Maven's settings file names (&quot;</span>
+                        + e + &quot;): a Maven this goal starts gets the -s&quot;
+                        + &quot; and -is given here only if they were given&quot;
+                        + &quot; as -D&quot; + USER_SETTINGS + &quot; / -D&quot;
+                        + INSTALLATION_SETTINGS
+                        + &quot; (IKE-Network/ike-issues#1469)&quot;);
+            }
+<span class="nc" id="L141">        }</span>
+
+<span class="nc" id="L143">        String home = system.getOrDefault(&quot;user.home&quot;,</span>
+<span class="nc" id="L144">                System.getProperty(&quot;user.home&quot;, &quot;&quot;));</span>
+<span class="nc" id="L145">        String mavenHome = system.getOrDefault(&quot;maven.home&quot;,</span>
+<span class="nc" id="L146">                System.getProperty(&quot;maven.home&quot;, &quot;&quot;));</span>
+<span class="nc" id="L147">        ChildMaven child = new ChildMaven(</span>
+<span class="nc" id="L148">                unlessDefault(userFile,</span>
+<span class="nc bnc" id="L149" title="All 2 branches missed.">                        home.isEmpty() ? null : Path.of(home, &quot;.m2&quot;, &quot;settings.xml&quot;)),</span>
+<span class="nc" id="L150">                unlessDefault(installationFile,</span>
+<span class="nc bnc" id="L151" title="All 2 branches missed.">                        mavenHome.isEmpty() ? null : Path.of(mavenHome, &quot;conf&quot;, &quot;settings.xml&quot;)),</span>
+<span class="nc" id="L152">                unlessDefault(projectFile, projectDefault(session)),</span>
+<span class="nc" id="L153">                localRepository(session, user));</span>
+<span class="nc bnc" id="L154" title="All 4 branches missed.">        if (log != null &amp;&amp; !child.isEmpty()) {</span>
+<span class="nc" id="L155">            log.debug(&quot;A Maven this goal starts gets: &quot;</span>
+<span class="nc" id="L156">                    + String.join(&quot; &quot;, child.arguments()));</span>
+        }
+<span class="nc" id="L158">        return child;</span>
+    }
+
+    /**
+     * Whether a child gets nothing of its caller's.
+     *
+     * @return {@code true} when every value is the default
+     */
+    public boolean isEmpty() {
+<span class="pc bpc" id="L167" title="3 of 8 branches missed.">        return userSettings == null &amp;&amp; installationSettings == null</span>
+                &amp;&amp; projectSettings == null &amp;&amp; localRepository == null;
+    }
+
+    /**
+     * The arguments that give a child its caller's values, in the order
+     * user settings, installation settings, project settings, local
+     * repository. Empty for {@link #NONE}.
+     *
+     * @return the arguments, each one whole (a path with a space is one
+     *         argument)
+     */
+    public List&lt;String&gt; arguments() {
+<span class="fc" id="L180">        List&lt;String&gt; arguments = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        if (userSettings != null) {</span>
+<span class="fc" id="L182">            arguments.add(&quot;-s&quot;);</span>
+<span class="fc" id="L183">            arguments.add(userSettings.toString());</span>
+        }
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        if (installationSettings != null) {</span>
+<span class="fc" id="L186">            arguments.add(&quot;-D&quot; + INSTALLATION_SETTINGS + &quot;=&quot; + installationSettings);</span>
+        }
+<span class="fc bfc" id="L188" title="All 2 branches covered.">        if (projectSettings != null) {</span>
+<span class="fc" id="L189">            arguments.add(&quot;-D&quot; + PROJECT_SETTINGS + &quot;=&quot; + projectSettings);</span>
+        }
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        if (localRepository != null) {</span>
+<span class="fc" id="L192">            arguments.add(&quot;-D&quot; + REPO_LOCAL + &quot;=&quot; + localRepository);</span>
+        }
+<span class="fc" id="L194">        return List.copyOf(arguments);</span>
+    }
+
+    /**
+     * A child's whole command line: the executable, then the caller's
+     * values ({@link #arguments()}), then the child's own goals and
+     * options.
+     *
+     * @param executable the Maven to start — normally the project's
+     *                   {@code mvnw}
+     * @param goals      the child's goals and options
+     * @return the command, ready for {@link ReleaseSupport#exec}
+     */
+    public String[] command(String executable, String... goals) {
+<span class="fc" id="L208">        return command(executable, Arrays.asList(goals)).toArray(new String[0]);</span>
+    }
+
+    /**
+     * A child's whole command line, as {@link #command(String, String...)}.
+     *
+     * @param executable the Maven to start
+     * @param goals      the child's goals and options
+     * @return the command
+     */
+    public String[] command(File executable, String... goals) {
+<span class="fc" id="L219">        return command(executable.getAbsolutePath(), goals);</span>
+    }
+
+    /**
+     * A child's whole command line, as {@link #command(String, String...)}.
+     *
+     * @param executable the Maven to start
+     * @param goals      the child's goals and options
+     * @return the command, a new modifiable list
+     */
+    public List&lt;String&gt; command(String executable, List&lt;String&gt; goals) {
+<span class="fc" id="L230">        List&lt;String&gt; command = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L231">        command.add(executable);</span>
+<span class="fc" id="L232">        command.addAll(arguments());</span>
+<span class="fc" id="L233">        command.addAll(goals);</span>
+<span class="fc" id="L234">        return command;</span>
+    }
+
+    // ── Reading the session ──────────────────────────────────────────
+
+    /**
+     * Maven's execution request behind a Maven 4 session — where the
+     * settings file names live. Reflection, since a Maven 4 plugin
+     * cannot name the request's class.
+     */
+    private static Object executionRequest(Session session)
+            throws ReflectiveOperationException {
+<span class="nc" id="L246">        Object mavenSession = invoke(session, &quot;getMavenSession&quot;);</span>
+<span class="nc bnc" id="L247" title="All 2 branches missed.">        if (mavenSession == null) {</span>
+<span class="nc" id="L248">            throw new IllegalStateException(&quot;the session has no Maven session&quot;);</span>
+        }
+<span class="nc" id="L250">        Object request = invoke(mavenSession, &quot;getRequest&quot;);</span>
+<span class="nc bnc" id="L251" title="All 2 branches missed.">        if (request == null) {</span>
+<span class="nc" id="L252">            throw new IllegalStateException(&quot;the Maven session has no request&quot;);</span>
+        }
+<span class="nc" id="L254">        return request;</span>
+    }
+
+    private static Path requestFile(Object request, String getter)
+            throws ReflectiveOperationException {
+<span class="nc bnc" id="L259" title="All 2 branches missed.">        return invoke(request, getter) instanceof File file ? file.toPath() : null;</span>
+    }
+
+    private static Object invoke(Object target, String name)
+            throws ReflectiveOperationException {
+<span class="nc" id="L264">        Method method = target.getClass().getMethod(name);</span>
+<span class="nc" id="L265">        method.trySetAccessible();</span>
+<span class="nc" id="L266">        return method.invoke(target);</span>
+    }
+
+    private static Path userProperty(Map&lt;String, String&gt; user, String key, Path top) {
+<span class="nc" id="L270">        String value = user.get(key);</span>
+<span class="nc bnc" id="L271" title="All 4 branches missed.">        if (value == null || value.isBlank()) {</span>
+<span class="nc" id="L272">            return null;</span>
+        }
+<span class="nc" id="L274">        Path path = Path.of(value);</span>
+<span class="nc bnc" id="L275" title="All 2 branches missed.">        return top != null ? top.resolve(path) : path;</span>
+    }
+
+    private static Path localRepository(Session session, Map&lt;String, String&gt; user) {
+<span class="nc bnc" id="L279" title="All 2 branches missed.">        if (user.get(REPO_LOCAL) == null) {</span>
+<span class="nc" id="L280">            return null;</span>
+        }
+        try {
+<span class="nc" id="L283">            return session.getLocalRepository().getPath().toAbsolutePath().normalize();</span>
+<span class="nc" id="L284">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L285">            Path top = topDirectory(session);</span>
+<span class="nc" id="L286">            return userProperty(user, REPO_LOCAL, top);</span>
+        }
+    }
+
+    private static Path projectDefault(Session session) {
+        try {
+<span class="nc" id="L292">            return session.getRootDirectory().resolve(&quot;.mvn&quot;).resolve(&quot;settings.xml&quot;);</span>
+<span class="nc" id="L293">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L294">            return null;</span>
+        }
+    }
+
+    private static Path topDirectory(Session session) {
+        try {
+<span class="nc" id="L300">            return session.getTopDirectory();</span>
+<span class="nc" id="L301">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L302">            return null;</span>
+        }
+    }
+
+    /**
+     * {@code file}, unless it is what a child would read anyway: the
+     * default, or a project settings path Maven left uninterpolated
+     * (no root directory).
+     */
+    static Path unlessDefault(Path file, Path defaultFile) {
+<span class="fc bfc" id="L312" title="All 4 branches covered.">        if (file == null || file.toString().contains(&quot;${&quot;)) {</span>
+<span class="fc" id="L313">            return null;</span>
+        }
+<span class="fc" id="L315">        Path absolute = file.toAbsolutePath().normalize();</span>
+<span class="fc bfc" id="L316" title="All 2 branches covered.">        if (defaultFile == null) {</span>
+<span class="fc" id="L317">            return absolute;</span>
+        }
+<span class="fc" id="L319">        Path defaultAbsolute = defaultFile.toAbsolutePath().normalize();</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">        if (absolute.equals(defaultAbsolute)) {</span>
+<span class="fc" id="L321">            return null;</span>
+        }
+        try {
+<span class="pc bpc" id="L324" title="2 of 4 branches missed.">            if (Files.exists(absolute) &amp;&amp; Files.exists(defaultAbsolute)</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">                    &amp;&amp; Files.isSameFile(absolute, defaultAbsolute)) {</span>
+<span class="fc" id="L326">                return null;</span>
+            }
+<span class="nc" id="L328">        } catch (IOException e) {</span>
+            // Cannot tell: pass it — naming the same file twice is harmless.
+<span class="fc" id="L330">        }</span>
+<span class="fc" id="L331">        return absolute;</span>
+    }
+
+    private static Map&lt;String, String&gt; safe(Supplier&lt;Map&lt;String, String&gt;&gt; source) {
+        try {
+<span class="nc" id="L336">            Map&lt;String, String&gt; map = source.get();</span>
+<span class="nc bnc" id="L337" title="All 2 branches missed.">            return map != null ? map : Map.of();</span>
+<span class="nc" id="L338">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L339">            return Map.of();</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

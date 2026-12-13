@@ -34,6 +34,8 @@ mvn ike:release-cascade -DpushRelease=false       # local-only walk
 mvn ike:release-cascade -Dike.release.cascade.basedir=/path/to/checkouts
 ```
 
+The `install` and `ike:release-publish` it runs in each repo run on the settings file, installation and project settings and local repository you gave the cascade (`-s`, `-is`, `-ps`, `-Dmaven.repo.local`), each only when given (IKE-Network/ike-issues#1469).
+
 ### [#ike-cascade-export--the-topology](#ike-cascade-export--the-topology)ike:cascade-export — the topology
 
 Assembles the graph and writes it as JSON or `.properties` — the input a CI meta-runner consumes to generate build-chain edges instead of hand-wiring them (`IKE-Network/ike-issues#403`). Read-only.

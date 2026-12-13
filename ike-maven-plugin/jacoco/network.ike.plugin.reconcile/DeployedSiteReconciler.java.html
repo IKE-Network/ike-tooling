@@ -125,41 +125,44 @@ public class DeployedSiteReconciler implements SiteReconciler {
         // Build + stage in a single mvnw invocation. Mirrors the pre-#398
         // DeploySiteDraftMojo path: `mvn site site:stage` produces
         // target/staging/ from which we force-push to gh-pages.
-<span class="nc" id="L128">        ReleaseSupport.exec(gitRoot, ctx.log(),</span>
-<span class="nc" id="L129">                mvnw.getAbsolutePath(), &quot;site&quot;, &quot;site:stage&quot;, &quot;-B&quot;);</span>
+        // On the caller's settings and local repository: the site build
+        // resolves what the caller's build just deployed
+        // (IKE-Network/ike-issues#1469).
+<span class="nc" id="L131">        ReleaseSupport.exec(gitRoot, ctx.log(),</span>
+<span class="nc" id="L132">                ctx.childMaven().command(mvnw, &quot;site&quot;, &quot;site:stage&quot;, &quot;-B&quot;));</span>
 
-<span class="nc" id="L131">        String remoteUrl = ReleaseSupport.getRemoteUrl(gitRoot, &quot;origin&quot;);</span>
-<span class="nc bnc" id="L132" title="All 2 branches missed.">        if (remoteUrl == null) {</span>
-<span class="nc" id="L133">            ctx.log().info(&quot;  &quot; + dimension()</span>
+<span class="nc" id="L134">        String remoteUrl = ReleaseSupport.getRemoteUrl(gitRoot, &quot;origin&quot;);</span>
+<span class="nc bnc" id="L135" title="All 2 branches missed.">        if (remoteUrl == null) {</span>
+<span class="nc" id="L136">            ctx.log().info(&quot;  &quot; + dimension()</span>
                     + &quot;: skipped (no 'origin' remote)&quot;);
-<span class="nc" id="L135">            return;</span>
+<span class="nc" id="L138">            return;</span>
         }
 
-<span class="nc" id="L138">        Path stagingDir = gitRoot.toPath()</span>
-<span class="nc" id="L139">                .resolve(&quot;target&quot;).resolve(&quot;staging&quot;);</span>
+<span class="nc" id="L141">        Path stagingDir = gitRoot.toPath()</span>
+<span class="nc" id="L142">                .resolve(&quot;target&quot;).resolve(&quot;staging&quot;);</span>
 
         // Link inline goal references to their latest goal docs before
         // the rendered HTML ships to gh-pages (IKE-Network/ike-issues#783).
-<span class="nc" id="L143">        GoalLinkRewriter.rewriteSiteHtml(stagingDir, ctx.log());</span>
+<span class="nc" id="L146">        GoalLinkRewriter.rewriteSiteHtml(stagingDir, ctx.log());</span>
 
         try {
-<span class="nc" id="L146">            ReleaseSupport.publishProjectSiteToGhPages(</span>
-<span class="nc" id="L147">                    stagingDir, remoteUrl, ctx.log(),</span>
-<span class="nc" id="L148">                    ctx.projectId(), ctx.projectVersion());</span>
-<span class="nc" id="L149">            ctx.log().info(&quot;  &quot; + dimension()</span>
-<span class="nc" id="L150">                    + &quot;: deployed &quot; + ctx.projectVersion()</span>
-<span class="nc" id="L151">                    + &quot; to &quot; + ctx.projectSiteUrl());</span>
-<span class="nc" id="L152">        } catch (MojoException e) {</span>
-<span class="nc" id="L153">            ctx.log().warn(&quot;  ⚠ &quot; + dimension()</span>
+<span class="nc" id="L149">            ReleaseSupport.publishProjectSiteToGhPages(</span>
+<span class="nc" id="L150">                    stagingDir, remoteUrl, ctx.log(),</span>
+<span class="nc" id="L151">                    ctx.projectId(), ctx.projectVersion());</span>
+<span class="nc" id="L152">            ctx.log().info(&quot;  &quot; + dimension()</span>
+<span class="nc" id="L153">                    + &quot;: deployed &quot; + ctx.projectVersion()</span>
+<span class="nc" id="L154">                    + &quot; to &quot; + ctx.projectSiteUrl());</span>
+<span class="nc" id="L155">        } catch (MojoException e) {</span>
+<span class="nc" id="L156">            ctx.log().warn(&quot;  ⚠ &quot; + dimension()</span>
                     + &quot;: gh-pages publish failed (non-fatal): &quot;
-<span class="nc" id="L155">                    + e.getMessage());</span>
-<span class="nc" id="L156">        }</span>
-<span class="nc" id="L157">    }</span>
+<span class="nc" id="L158">                    + e.getMessage());</span>
+<span class="nc" id="L159">        }</span>
+<span class="nc" id="L160">    }</span>
 
     // ── Drift probe ─────────────────────────────────────────────────
 
     /** Result of a deployed-site HTTP probe. */
-<span class="nc" id="L162">    private record Probe(boolean reachable, String version, String detail) {}</span>
+<span class="nc" id="L165">    private record Probe(boolean reachable, String version, String detail) {}</span>
 
     /**
      * Probe the deployed site root and try to extract the current
@@ -168,33 +171,33 @@ public class DeployedSiteReconciler implements SiteReconciler {
      * found (common for non-IKE-rendered sites).
      */
     private static Probe probeDeployedVersion(String url) {
-<span class="nc" id="L171">        try (HttpClient client = HttpClient.newBuilder()</span>
-<span class="nc" id="L172">                .connectTimeout(PROBE_TIMEOUT)</span>
-<span class="nc" id="L173">                .followRedirects(HttpClient.Redirect.NORMAL)</span>
-<span class="nc" id="L174">                .build()) {</span>
-<span class="nc" id="L175">            HttpRequest req = HttpRequest.newBuilder(URI.create(url))</span>
-<span class="nc" id="L176">                    .timeout(PROBE_TIMEOUT)</span>
-<span class="nc" id="L177">                    .GET()</span>
-<span class="nc" id="L178">                    .build();</span>
-<span class="nc" id="L179">            HttpResponse&lt;String&gt; resp = client.send(req,</span>
-<span class="nc" id="L180">                    HttpResponse.BodyHandlers.ofString());</span>
-<span class="nc bnc" id="L181" title="All 2 branches missed.">            if (resp.statusCode() / 100 != 2) {</span>
-<span class="nc" id="L182">                return new Probe(false, null, &quot;HTTP &quot; + resp.statusCode());</span>
+<span class="nc" id="L174">        try (HttpClient client = HttpClient.newBuilder()</span>
+<span class="nc" id="L175">                .connectTimeout(PROBE_TIMEOUT)</span>
+<span class="nc" id="L176">                .followRedirects(HttpClient.Redirect.NORMAL)</span>
+<span class="nc" id="L177">                .build()) {</span>
+<span class="nc" id="L178">            HttpRequest req = HttpRequest.newBuilder(URI.create(url))</span>
+<span class="nc" id="L179">                    .timeout(PROBE_TIMEOUT)</span>
+<span class="nc" id="L180">                    .GET()</span>
+<span class="nc" id="L181">                    .build();</span>
+<span class="nc" id="L182">            HttpResponse&lt;String&gt; resp = client.send(req,</span>
+<span class="nc" id="L183">                    HttpResponse.BodyHandlers.ofString());</span>
+<span class="nc bnc" id="L184" title="All 2 branches missed.">            if (resp.statusCode() / 100 != 2) {</span>
+<span class="nc" id="L185">                return new Probe(false, null, &quot;HTTP &quot; + resp.statusCode());</span>
             }
-<span class="nc" id="L184">            String body = resp.body();</span>
-<span class="nc" id="L185">            Matcher m = DEPLOYED_VERSION_PATTERN.matcher(body);</span>
-<span class="nc bnc" id="L186" title="All 2 branches missed.">            if (m.find()) {</span>
-<span class="nc" id="L187">                return new Probe(true, m.group(1).trim(), &quot;&quot;);</span>
+<span class="nc" id="L187">            String body = resp.body();</span>
+<span class="nc" id="L188">            Matcher m = DEPLOYED_VERSION_PATTERN.matcher(body);</span>
+<span class="nc bnc" id="L189" title="All 2 branches missed.">            if (m.find()) {</span>
+<span class="nc" id="L190">                return new Probe(true, m.group(1).trim(), &quot;&quot;);</span>
             }
             // Reachable but no version pattern matched — treat as
             // probe-inconclusive (no drift reported).
-<span class="nc" id="L191">            return new Probe(true, null, &quot;no version marker found&quot;);</span>
-<span class="nc bnc" id="L192" title="All 4 branches missed.">        } catch (IOException | InterruptedException e) {</span>
-<span class="nc bnc" id="L193" title="All 2 branches missed.">            if (e instanceof InterruptedException) {</span>
-<span class="nc" id="L194">                Thread.currentThread().interrupt();</span>
+<span class="nc" id="L194">            return new Probe(true, null, &quot;no version marker found&quot;);</span>
+<span class="nc bnc" id="L195" title="All 4 branches missed.">        } catch (IOException | InterruptedException e) {</span>
+<span class="nc bnc" id="L196" title="All 2 branches missed.">            if (e instanceof InterruptedException) {</span>
+<span class="nc" id="L197">                Thread.currentThread().interrupt();</span>
             }
-<span class="nc" id="L196">            return new Probe(false, null,</span>
-<span class="nc" id="L197">                    e.getClass().getSimpleName() + &quot;: &quot; + e.getMessage());</span>
+<span class="nc" id="L199">            return new Probe(false, null,</span>
+<span class="nc" id="L200">                    e.getClass().getSimpleName() + &quot;: &quot; + e.getMessage());</span>
         }
     }
 
@@ -206,8 +209,8 @@ public class DeployedSiteReconciler implements SiteReconciler {
      * @return the detected version string, or {@code null}
      */
     static String extractDeployedVersion(String html) {
-<span class="nc" id="L209">        Matcher m = DEPLOYED_VERSION_PATTERN.matcher(html);</span>
-<span class="nc bnc" id="L210" title="All 2 branches missed.">        return m.find() ? m.group(1).trim() : null;</span>
+<span class="nc" id="L212">        Matcher m = DEPLOYED_VERSION_PATTERN.matcher(html);</span>
+<span class="nc bnc" id="L213" title="All 2 branches missed.">        return m.find() ? m.group(1).trim() : null;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

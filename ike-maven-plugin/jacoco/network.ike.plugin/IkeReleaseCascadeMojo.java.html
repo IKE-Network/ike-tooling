@@ -281,33 +281,37 @@ public class IkeReleaseCascadeMojo extends AbstractGoalMojo {
         }
 
 <span class="nc" id="L283">        File mvnw = ReleaseSupport.resolveMavenWrapper(dir, getLog());</span>
-<span class="nc" id="L284">        String mvn = mvnw.getAbsolutePath();</span>
+        // Each member's build and release runs on this Maven's settings
+        // and local repository (IKE-Network/ike-issues#1469).
+<span class="nc" id="L286">        ChildMaven childMaven = ChildMaven.of(getSession(), getLog());</span>
 
-<span class="nc bnc" id="L286" title="All 2 branches missed.">        if (!skipPreInstall) {</span>
-<span class="nc" id="L287">            getLog().info(&quot;  Seeding ~/.m2 with the current SNAPSHOT...&quot;);</span>
+<span class="nc bnc" id="L288" title="All 2 branches missed.">        if (!skipPreInstall) {</span>
+<span class="nc" id="L289">            getLog().info(&quot;  Seeding ~/.m2 with the current SNAPSHOT...&quot;);</span>
             try {
-<span class="nc" id="L289">                ReleaseSupport.exec(dir, getLog(),</span>
-                        mvn, &quot;install&quot;, &quot;-DskipTests&quot;, &quot;-T&quot;, &quot;4&quot;, &quot;-B&quot;);
-<span class="nc" id="L291">            } catch (RuntimeException e) {</span>
-<span class="nc" id="L292">                getLog().warn(&quot;  Pre-install failed (continuing —&quot;</span>
+<span class="nc" id="L291">                ReleaseSupport.exec(dir, getLog(),</span>
+<span class="nc" id="L292">                        childMaven.command(mvnw,</span>
+                                &quot;install&quot;, &quot;-DskipTests&quot;, &quot;-T&quot;, &quot;4&quot;, &quot;-B&quot;));
+<span class="nc" id="L294">            } catch (RuntimeException e) {</span>
+<span class="nc" id="L295">                getLog().warn(&quot;  Pre-install failed (continuing —&quot;</span>
                         + &quot; release-publish will surface a real&quot;
-<span class="nc" id="L294">                        + &quot; error): &quot; + e.getMessage());</span>
-<span class="nc" id="L295">            }</span>
+<span class="nc" id="L297">                        + &quot; error): &quot; + e.getMessage());</span>
+<span class="nc" id="L298">            }</span>
         }
 
-<span class="nc" id="L298">        getLog().info(&quot;  Running mvn &quot;</span>
-<span class="nc" id="L299">                + IkeGoal.RELEASE_PUBLISH.qualified() + &quot;...&quot;);</span>
+<span class="nc" id="L301">        getLog().info(&quot;  Running mvn &quot;</span>
+<span class="nc" id="L302">                + IkeGoal.RELEASE_PUBLISH.qualified() + &quot;...&quot;);</span>
         try {
-<span class="nc" id="L301">            ReleaseSupport.exec(dir, getLog(),</span>
-<span class="nc" id="L302">                    mvn, IkeGoal.RELEASE_PUBLISH.qualified(), &quot;-B&quot;);</span>
-<span class="nc" id="L303">            getLog().info(&quot;  ✓ Released &quot; + name);</span>
-<span class="nc" id="L304">            getLog().info(&quot;&quot;);</span>
-<span class="nc" id="L305">            return new Outcome(name, Kind.RELEASED, null);</span>
-<span class="nc" id="L306">        } catch (RuntimeException e) {</span>
-<span class="nc" id="L307">            getLog().error(&quot;  ✗ Failed to release &quot; + name + &quot;: &quot;</span>
-<span class="nc" id="L308">                    + e.getMessage());</span>
-<span class="nc" id="L309">            getLog().info(&quot;&quot;);</span>
-<span class="nc" id="L310">            return new Outcome(name, Kind.FAILED, e.getMessage());</span>
+<span class="nc" id="L304">            ReleaseSupport.exec(dir, getLog(),</span>
+<span class="nc" id="L305">                    childMaven.command(mvnw,</span>
+<span class="nc" id="L306">                            IkeGoal.RELEASE_PUBLISH.qualified(), &quot;-B&quot;));</span>
+<span class="nc" id="L307">            getLog().info(&quot;  ✓ Released &quot; + name);</span>
+<span class="nc" id="L308">            getLog().info(&quot;&quot;);</span>
+<span class="nc" id="L309">            return new Outcome(name, Kind.RELEASED, null);</span>
+<span class="nc" id="L310">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L311">            getLog().error(&quot;  ✗ Failed to release &quot; + name + &quot;: &quot;</span>
+<span class="nc" id="L312">                    + e.getMessage());</span>
+<span class="nc" id="L313">            getLog().info(&quot;&quot;);</span>
+<span class="nc" id="L314">            return new Outcome(name, Kind.FAILED, e.getMessage());</span>
         }
     }
 
@@ -337,67 +341,67 @@ public class IkeReleaseCascadeMojo extends AbstractGoalMojo {
      */
     static List&lt;String&gt; stalePinsFor(CascadeRepo node, File nodeDir,
                                      File siblings) {
-<span class="fc" id="L340">        List&lt;String&gt; stale = new ArrayList&lt;&gt;();</span>
-<span class="fc" id="L341">        File pom = new File(nodeDir, &quot;pom.xml&quot;);</span>
-<span class="fc bfc" id="L342" title="All 2 branches covered.">        if (!pom.isFile()) {</span>
-<span class="fc" id="L343">            return stale;</span>
+<span class="fc" id="L344">        List&lt;String&gt; stale = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L345">        File pom = new File(nodeDir, &quot;pom.xml&quot;);</span>
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        if (!pom.isFile()) {</span>
+<span class="fc" id="L347">            return stale;</span>
         }
-<span class="fc" id="L345">        String pomContent = null;</span>
-<span class="fc bfc" id="L346" title="All 2 branches covered.">        for (CascadeEdge up : node.upstream()) {</span>
-<span class="fc" id="L347">            File upstreamDir = new File(siblings, up.repo());</span>
-<span class="fc bfc" id="L348" title="All 2 branches covered.">            if (!upstreamDir.isDirectory()) {</span>
-<span class="fc" id="L349">                continue;</span>
-            }
-<span class="fc" id="L351">            String upstreamTag = latestReleaseTag(upstreamDir);</span>
-<span class="fc bfc" id="L352" title="All 2 branches covered.">            if (upstreamTag == null) {</span>
+<span class="fc" id="L349">        String pomContent = null;</span>
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        for (CascadeEdge up : node.upstream()) {</span>
+<span class="fc" id="L351">            File upstreamDir = new File(siblings, up.repo());</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">            if (!upstreamDir.isDirectory()) {</span>
 <span class="fc" id="L353">                continue;</span>
             }
-<span class="pc bpc" id="L355" title="1 of 2 branches missed.">            String upstreamLatest = upstreamTag.startsWith(&quot;v&quot;)</span>
-<span class="fc" id="L356">                    ? upstreamTag.substring(1)</span>
-<span class="pc" id="L357">                    : upstreamTag;</span>
+<span class="fc" id="L355">            String upstreamTag = latestReleaseTag(upstreamDir);</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">            if (upstreamTag == null) {</span>
+<span class="fc" id="L357">                continue;</span>
+            }
+<span class="pc bpc" id="L359" title="1 of 2 branches missed.">            String upstreamLatest = upstreamTag.startsWith(&quot;v&quot;)</span>
+<span class="fc" id="L360">                    ? upstreamTag.substring(1)</span>
+<span class="pc" id="L361">                    : upstreamTag;</span>
             // PARENT-kind edges pin via the &lt;parent&gt;&lt;version&gt; block;
             // every other kind pins via the ${G·A} property
             // (IKE-Network/ike-issues#496 part E).
-<span class="fc bfc" id="L361" title="All 2 branches covered.">            boolean parentEdge = up.kind() == EdgeKind.PARENT;</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">            boolean parentEdge = up.kind() == EdgeKind.PARENT;</span>
             String pinned;
             String displaySite;
-<span class="fc bfc" id="L364" title="All 2 branches covered.">            if (parentEdge) {</span>
-<span class="pc bpc" id="L365" title="1 of 2 branches missed.">                if (pomContent == null) {</span>
-<span class="fc" id="L366">                    pomContent = readPomContent(pom);</span>
-<span class="pc bpc" id="L367" title="1 of 2 branches missed.">                    if (pomContent == null) {</span>
-<span class="nc" id="L368">                        return stale;</span>
+<span class="fc bfc" id="L368" title="All 2 branches covered.">            if (parentEdge) {</span>
+<span class="pc bpc" id="L369" title="1 of 2 branches missed.">                if (pomContent == null) {</span>
+<span class="fc" id="L370">                    pomContent = readPomContent(pom);</span>
+<span class="pc bpc" id="L371" title="1 of 2 branches missed.">                    if (pomContent == null) {</span>
+<span class="nc" id="L372">                        return stale;</span>
                     }
                 }
-<span class="fc" id="L371">                pinned = PomRewriter.readParentVersion(pomContent,</span>
-<span class="fc" id="L372">                        up.groupId(), up.artifactId()).orElse(null);</span>
-<span class="fc" id="L373">                displaySite = &quot;&lt;parent&gt;&quot; + up.ga() + &quot;&lt;/parent&gt;&quot;;</span>
+<span class="fc" id="L375">                pinned = PomRewriter.readParentVersion(pomContent,</span>
+<span class="fc" id="L376">                        up.groupId(), up.artifactId()).orElse(null);</span>
+<span class="fc" id="L377">                displaySite = &quot;&lt;parent&gt;&quot; + up.ga() + &quot;&lt;/parent&gt;&quot;;</span>
             } else {
                 // Try typed-marker form first (post-#525), then fall
                 // back to legacy ·-form so stale-pin reporting works
                 // on POMs from both sides of the convention boundary.
-<span class="fc" id="L378">                String property = up.versionProperty();</span>
-<span class="pc bpc" id="L379" title="2 of 4 branches missed.">                pinned = (property == null || property.isBlank())</span>
-<span class="nc" id="L380">                        ? null</span>
-<span class="fc" id="L381">                        : ReleaseSupport.readPomProperty(pom, property);</span>
-<span class="pc bpc" id="L382" title="1 of 2 branches missed.">                if (pinned == null) {</span>
-<span class="fc" id="L383">                    property = up.versionPropertyLegacy();</span>
-<span class="fc" id="L384">                    pinned = ReleaseSupport.readPomProperty(pom, property);</span>
+<span class="fc" id="L382">                String property = up.versionProperty();</span>
+<span class="pc bpc" id="L383" title="2 of 4 branches missed.">                pinned = (property == null || property.isBlank())</span>
+<span class="nc" id="L384">                        ? null</span>
+<span class="fc" id="L385">                        : ReleaseSupport.readPomProperty(pom, property);</span>
+<span class="pc bpc" id="L386" title="1 of 2 branches missed.">                if (pinned == null) {</span>
+<span class="fc" id="L387">                    property = up.versionPropertyLegacy();</span>
+<span class="fc" id="L388">                    pinned = ReleaseSupport.readPomProperty(pom, property);</span>
                 }
-<span class="pc bpc" id="L386" title="2 of 4 branches missed.">                if (property == null || property.isBlank()) {</span>
-<span class="nc" id="L387">                    continue;</span>
+<span class="pc bpc" id="L390" title="2 of 4 branches missed.">                if (property == null || property.isBlank()) {</span>
+<span class="nc" id="L391">                    continue;</span>
                 }
-<span class="fc" id="L389">                displaySite = property;</span>
+<span class="fc" id="L393">                displaySite = property;</span>
             }
-<span class="pc bpc" id="L391" title="2 of 4 branches missed.">            if (pinned == null || pinned.isBlank()</span>
-<span class="fc bfc" id="L392" title="All 2 branches covered.">                    || pinned.contains(&quot;${&quot;)) {</span>
-<span class="fc" id="L393">                continue;</span>
+<span class="pc bpc" id="L395" title="2 of 4 branches missed.">            if (pinned == null || pinned.isBlank()</span>
+<span class="fc bfc" id="L396" title="All 2 branches covered.">                    || pinned.contains(&quot;${&quot;)) {</span>
+<span class="fc" id="L397">                continue;</span>
             }
-<span class="fc bfc" id="L395" title="All 2 branches covered.">            if (!pinned.equals(upstreamLatest)) {</span>
-<span class="fc" id="L396">                stale.add(displaySite + &quot;  (&quot; + pinned + &quot; → &quot;</span>
+<span class="fc bfc" id="L399" title="All 2 branches covered.">            if (!pinned.equals(upstreamLatest)) {</span>
+<span class="fc" id="L400">                stale.add(displaySite + &quot;  (&quot; + pinned + &quot; → &quot;</span>
                         + upstreamLatest + &quot;)&quot;);
             }
-<span class="fc" id="L399">        }</span>
-<span class="fc" id="L400">        return stale;</span>
+<span class="fc" id="L403">        }</span>
+<span class="fc" id="L404">        return stale;</span>
     }
 
     /**
@@ -408,23 +412,23 @@ public class IkeReleaseCascadeMojo extends AbstractGoalMojo {
      */
     private static String readPomContent(File pom) {
         try {
-<span class="fc" id="L411">            return java.nio.file.Files.readString(</span>
-<span class="fc" id="L412">                    pom.toPath(),</span>
+<span class="fc" id="L415">            return java.nio.file.Files.readString(</span>
+<span class="fc" id="L416">                    pom.toPath(),</span>
                     java.nio.charset.StandardCharsets.UTF_8);
-<span class="nc" id="L414">        } catch (java.io.IOException e) {</span>
-<span class="nc" id="L415">            return null;</span>
+<span class="nc" id="L418">        } catch (java.io.IOException e) {</span>
+<span class="nc" id="L419">            return null;</span>
         }
     }
 
     /** The newest {@code v*} release tag in a repo, or null. */
     static String latestReleaseTag(File dir) {
         try {
-<span class="fc" id="L422">            String tags = ReleaseSupport.execCapture(dir, &quot;git&quot;, &quot;tag&quot;,</span>
+<span class="fc" id="L426">            String tags = ReleaseSupport.execCapture(dir, &quot;git&quot;, &quot;tag&quot;,</span>
                     &quot;-l&quot;, &quot;v*&quot;, &quot;--sort=-version:refname&quot;);
-<span class="pc bpc" id="L424" title="1 of 4 branches missed.">            return tags == null || tags.isBlank() ? null</span>
-<span class="fc" id="L425">                    : tags.lines().findFirst().orElse(null);</span>
-<span class="nc" id="L426">        } catch (RuntimeException e) {</span>
-<span class="nc" id="L427">            return null;</span>
+<span class="pc bpc" id="L428" title="1 of 4 branches missed.">            return tags == null || tags.isBlank() ? null</span>
+<span class="fc" id="L429">                    : tags.lines().findFirst().orElse(null);</span>
+<span class="nc" id="L430">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L431">            return null;</span>
         }
     }
 
@@ -434,52 +438,52 @@ public class IkeReleaseCascadeMojo extends AbstractGoalMojo {
      */
     private static int meaningfulCommitsSinceTag(File dir, String tag) {
         try {
-<span class="nc" id="L437">            String log = ReleaseSupport.execCapture(dir, &quot;git&quot;, &quot;log&quot;,</span>
+<span class="nc" id="L441">            String log = ReleaseSupport.execCapture(dir, &quot;git&quot;, &quot;log&quot;,</span>
                     tag + &quot;..HEAD&quot;, &quot;--pretty=format:%s&quot;, &quot;--no-merges&quot;);
-<span class="nc bnc" id="L439" title="All 4 branches missed.">            if (log == null || log.isBlank()) {</span>
-<span class="nc" id="L440">                return 0;</span>
+<span class="nc bnc" id="L443" title="All 4 branches missed.">            if (log == null || log.isBlank()) {</span>
+<span class="nc" id="L444">                return 0;</span>
             }
-<span class="nc" id="L442">            int count = 0;</span>
-<span class="nc bnc" id="L443" title="All 2 branches missed.">            for (String line : log.strip().split(&quot;\n&quot;)) {</span>
-<span class="nc bnc" id="L444" title="All 2 branches missed.">                if (!RELEASE_CADENCE.matcher(line.strip()).matches()) {</span>
-<span class="nc" id="L445">                    count++;</span>
+<span class="nc" id="L446">            int count = 0;</span>
+<span class="nc bnc" id="L447" title="All 2 branches missed.">            for (String line : log.strip().split(&quot;\n&quot;)) {</span>
+<span class="nc bnc" id="L448" title="All 2 branches missed.">                if (!RELEASE_CADENCE.matcher(line.strip()).matches()) {</span>
+<span class="nc" id="L449">                    count++;</span>
                 }
             }
-<span class="nc" id="L448">            return count;</span>
-<span class="nc" id="L449">        } catch (RuntimeException e) {</span>
+<span class="nc" id="L452">            return count;</span>
+<span class="nc" id="L453">        } catch (RuntimeException e) {</span>
             // Cannot tell — assume there is work, so the cascade does
             // not silently skip a repo.
-<span class="nc" id="L452">            return 1;</span>
+<span class="nc" id="L456">            return 1;</span>
         }
     }
 
     /** Logs the per-repo cascade summary table. */
     private void reportSummary(List&lt;Outcome&gt; outcomes) {
-<span class="nc" id="L458">        getLog().info(&quot;&quot;);</span>
-<span class="nc" id="L459">        getLog().info(&quot;Cascade summary:&quot;);</span>
-<span class="nc bnc" id="L460" title="All 2 branches missed.">        for (Outcome o : outcomes) {</span>
-<span class="nc" id="L461">            getLog().info(&quot;  &quot; + marker(o.kind()) + &quot;  &quot; + o.name()</span>
-<span class="nc bnc" id="L462" title="All 2 branches missed.">                    + (o.detail() != null ? &quot;  (&quot; + o.detail() + &quot;)&quot;</span>
-<span class="nc" id="L463">                            : &quot;&quot;));</span>
-<span class="nc" id="L464">        }</span>
-<span class="nc" id="L465">    }</span>
+<span class="nc" id="L462">        getLog().info(&quot;&quot;);</span>
+<span class="nc" id="L463">        getLog().info(&quot;Cascade summary:&quot;);</span>
+<span class="nc bnc" id="L464" title="All 2 branches missed.">        for (Outcome o : outcomes) {</span>
+<span class="nc" id="L465">            getLog().info(&quot;  &quot; + marker(o.kind()) + &quot;  &quot; + o.name()</span>
+<span class="nc bnc" id="L466" title="All 2 branches missed.">                    + (o.detail() != null ? &quot;  (&quot; + o.detail() + &quot;)&quot;</span>
+<span class="nc" id="L467">                            : &quot;&quot;));</span>
+<span class="nc" id="L468">        }</span>
+<span class="nc" id="L469">    }</span>
 
     private String buildReport(List&lt;Outcome&gt; outcomes) {
-<span class="nc" id="L468">        GoalReportBuilder report = new GoalReportBuilder()</span>
-<span class="nc" id="L469">                .section(&quot;Release cascade&quot;);</span>
-<span class="nc bnc" id="L470" title="All 2 branches missed.">        for (Outcome o : outcomes) {</span>
-<span class="nc" id="L471">            report.bullet(marker(o.kind()) + &quot; **&quot; + o.name() + &quot;**&quot;</span>
-<span class="nc bnc" id="L472" title="All 2 branches missed.">                    + (o.detail() != null ? &quot; — &quot; + o.detail() : &quot;&quot;));</span>
-<span class="nc" id="L473">        }</span>
-<span class="nc" id="L474">        return report.build();</span>
+<span class="nc" id="L472">        GoalReportBuilder report = new GoalReportBuilder()</span>
+<span class="nc" id="L473">                .section(&quot;Release cascade&quot;);</span>
+<span class="nc bnc" id="L474" title="All 2 branches missed.">        for (Outcome o : outcomes) {</span>
+<span class="nc" id="L475">            report.bullet(marker(o.kind()) + &quot; **&quot; + o.name() + &quot;**&quot;</span>
+<span class="nc bnc" id="L476" title="All 2 branches missed.">                    + (o.detail() != null ? &quot; — &quot; + o.detail() : &quot;&quot;));</span>
+<span class="nc" id="L477">        }</span>
+<span class="nc" id="L478">        return report.build();</span>
     }
 
     private static String marker(Kind kind) {
-<span class="nc bnc" id="L478" title="All 4 branches missed.">        return switch (kind) {</span>
-<span class="nc" id="L479">            case RELEASED -&gt; &quot;✓ released&quot;;</span>
-<span class="nc" id="L480">            case UP_TO_DATE -&gt; &quot;— up to date&quot;;</span>
-<span class="nc" id="L481">            case SKIPPED -&gt; &quot;— skipped&quot;;</span>
-<span class="nc" id="L482">            case FAILED -&gt; &quot;✗ FAILED&quot;;</span>
+<span class="nc bnc" id="L482" title="All 4 branches missed.">        return switch (kind) {</span>
+<span class="nc" id="L483">            case RELEASED -&gt; &quot;✓ released&quot;;</span>
+<span class="nc" id="L484">            case UP_TO_DATE -&gt; &quot;— up to date&quot;;</span>
+<span class="nc" id="L485">            case SKIPPED -&gt; &quot;— skipped&quot;;</span>
+<span class="nc" id="L486">            case FAILED -&gt; &quot;✗ FAILED&quot;;</span>
         };
     }
 }

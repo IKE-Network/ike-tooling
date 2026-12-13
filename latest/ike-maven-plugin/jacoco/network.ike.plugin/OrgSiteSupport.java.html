@@ -720,17 +720,21 @@ public final class OrgSiteSupport {
      * publish repo. {@code mvn site} alone produces the rendered
      * {@code target/site/} tree that publishToPubRepo then ships.
      *
-     * @param orgRoot root of the cloned org repository
-     * @param log     Maven logger
+     * &lt;p&gt;Runs on the caller's settings and local repository, as every
+     * Maven an IKE goal starts does (IKE-Network/ike-issues#1469).
+     *
+     * @param orgRoot    root of the cloned org repository
+     * @param log        Maven logger
+     * @param childMaven the caller's settings and local repository
      * @throws MojoException if the build fails
      */
-    public static void buildSite(File orgRoot, Log log)
+    public static void buildSite(File orgRoot, Log log, ChildMaven childMaven)
             throws MojoException {
-<span class="nc" id="L729">        File mvnw = resolveMaven(orgRoot, log);</span>
-<span class="nc" id="L730">        log.info(&quot;Building org site...&quot;);</span>
-<span class="nc" id="L731">        ReleaseSupport.exec(orgRoot, log,</span>
-<span class="nc" id="L732">                mvnw.getAbsolutePath(), &quot;site&quot;, &quot;-B&quot;);</span>
-<span class="nc" id="L733">    }</span>
+<span class="nc" id="L733">        File mvnw = resolveMaven(orgRoot, log);</span>
+<span class="nc" id="L734">        log.info(&quot;Building org site...&quot;);</span>
+<span class="nc" id="L735">        ReleaseSupport.exec(orgRoot, log,</span>
+<span class="nc" id="L736">                childMaven.command(mvnw, &quot;site&quot;, &quot;-B&quot;));</span>
+<span class="nc" id="L737">    }</span>
 
     // ── GitHub Pages publishing ──────────────────────────────────────
 
@@ -746,52 +750,52 @@ public final class OrgSiteSupport {
      */
     public static void publishToGhPages(File orgRoot, String repoUrl, Log log)
             throws MojoException {
-<span class="nc" id="L749">        Path stagingDir = orgRoot.toPath().resolve(&quot;target&quot;).resolve(&quot;staging&quot;);</span>
-<span class="nc bnc" id="L750" title="All 2 branches missed.">        if (!Files.isDirectory(stagingDir)) {</span>
-<span class="nc" id="L751">            throw new MojoException(</span>
+<span class="nc" id="L753">        Path stagingDir = orgRoot.toPath().resolve(&quot;target&quot;).resolve(&quot;staging&quot;);</span>
+<span class="nc bnc" id="L754" title="All 2 branches missed.">        if (!Files.isDirectory(stagingDir)) {</span>
+<span class="nc" id="L755">            throw new MojoException(</span>
                     &quot;Staging directory does not exist: &quot; + stagingDir
                             + &quot;. Site build may have failed.&quot;);
         }
 
-<span class="nc" id="L756">        log.info(&quot;Publishing org site to gh-pages...&quot;);</span>
+<span class="nc" id="L760">        log.info(&quot;Publishing org site to gh-pages...&quot;);</span>
 
         Path tempDir;
         try {
-<span class="nc" id="L760">            tempDir = Files.createTempDirectory(&quot;ike-org-site-publish-&quot;);</span>
-<span class="nc" id="L761">        } catch (IOException e) {</span>
-<span class="nc" id="L762">            throw new MojoException(</span>
+<span class="nc" id="L764">            tempDir = Files.createTempDirectory(&quot;ike-org-site-publish-&quot;);</span>
+<span class="nc" id="L765">        } catch (IOException e) {</span>
+<span class="nc" id="L766">            throw new MojoException(</span>
                     &quot;Could not create temp directory for publish&quot;, e);
-<span class="nc" id="L764">        }</span>
+<span class="nc" id="L768">        }</span>
 
         try {
-<span class="nc" id="L767">            File tempRoot = tempDir.toFile();</span>
+<span class="nc" id="L771">            File tempRoot = tempDir.toFile();</span>
 
-<span class="nc" id="L769">            ReleaseSupport.exec(tempRoot, log,</span>
+<span class="nc" id="L773">            ReleaseSupport.exec(tempRoot, log,</span>
                     &quot;git&quot;, &quot;init&quot;);
-<span class="nc" id="L771">            ReleaseSupport.exec(tempRoot, log,</span>
+<span class="nc" id="L775">            ReleaseSupport.exec(tempRoot, log,</span>
                     &quot;git&quot;, &quot;checkout&quot;, &quot;--orphan&quot;, GH_PAGES_BRANCH);
 
             try {
-<span class="nc" id="L775">                ReleaseSupport.copyDirectory(stagingDir, tempDir);</span>
-<span class="nc" id="L776">            } catch (IOException e) {</span>
-<span class="nc" id="L777">                throw new MojoException(</span>
-<span class="nc" id="L778">                        &quot;Failed to copy staging dir: &quot; + e.getMessage(), e);</span>
-<span class="nc" id="L779">            }</span>
+<span class="nc" id="L779">                ReleaseSupport.copyDirectory(stagingDir, tempDir);</span>
+<span class="nc" id="L780">            } catch (IOException e) {</span>
+<span class="nc" id="L781">                throw new MojoException(</span>
+<span class="nc" id="L782">                        &quot;Failed to copy staging dir: &quot; + e.getMessage(), e);</span>
+<span class="nc" id="L783">            }</span>
 
-<span class="nc" id="L781">            ReleaseSupport.exec(tempRoot, log,</span>
+<span class="nc" id="L785">            ReleaseSupport.exec(tempRoot, log,</span>
                     &quot;git&quot;, &quot;add&quot;, &quot;-A&quot;);
-<span class="nc" id="L783">            ReleaseSupport.exec(tempRoot, log,</span>
+<span class="nc" id="L787">            ReleaseSupport.exec(tempRoot, log,</span>
                     &quot;git&quot;, &quot;commit&quot;, &quot;-m&quot;, &quot;site: publish org landing page&quot;);
 
-<span class="nc" id="L786">            ReleaseSupport.exec(tempRoot, log,</span>
+<span class="nc" id="L790">            ReleaseSupport.exec(tempRoot, log,</span>
                     &quot;git&quot;, &quot;push&quot;, &quot;--force&quot;, repoUrl,
                     GH_PAGES_BRANCH + &quot;:&quot; + GH_PAGES_BRANCH);
 
-<span class="nc" id="L790">            log.info(&quot;Org site published to gh-pages&quot;);</span>
+<span class="nc" id="L794">            log.info(&quot;Org site published to gh-pages&quot;);</span>
         } finally {
-<span class="nc" id="L792">            ReleaseSupport.deleteDirectory(tempDir);</span>
+<span class="nc" id="L796">            ReleaseSupport.deleteDirectory(tempDir);</span>
         }
-<span class="nc" id="L794">    }</span>
+<span class="nc" id="L798">    }</span>
 
     // ── Repository operations ────────────────────────────────────────
 
@@ -808,18 +812,18 @@ public final class OrgSiteSupport {
             throws MojoException {
         Path tempDir;
         try {
-<span class="nc" id="L811">            tempDir = Files.createTempDirectory(&quot;ike-org-site-&quot;);</span>
-<span class="nc" id="L812">        } catch (IOException e) {</span>
-<span class="nc" id="L813">            throw new MojoException(</span>
+<span class="nc" id="L815">            tempDir = Files.createTempDirectory(&quot;ike-org-site-&quot;);</span>
+<span class="nc" id="L816">        } catch (IOException e) {</span>
+<span class="nc" id="L817">            throw new MojoException(</span>
                     &quot;Could not create temp directory for clone&quot;, e);
-<span class="nc" id="L815">        }</span>
+<span class="nc" id="L819">        }</span>
 
-<span class="nc" id="L817">        log.info(&quot;Cloning &quot; + repoUrl + &quot; (&quot; + branch + &quot;)...&quot;);</span>
-<span class="nc" id="L818">        ReleaseSupport.exec(tempDir.getParent().toFile(), log,</span>
+<span class="nc" id="L821">        log.info(&quot;Cloning &quot; + repoUrl + &quot; (&quot; + branch + &quot;)...&quot;);</span>
+<span class="nc" id="L822">        ReleaseSupport.exec(tempDir.getParent().toFile(), log,</span>
                 &quot;git&quot;, &quot;clone&quot;, &quot;--depth&quot;, &quot;1&quot;, &quot;--branch&quot;, branch,
-<span class="nc" id="L820">                repoUrl, tempDir.getFileName().toString());</span>
+<span class="nc" id="L824">                repoUrl, tempDir.getFileName().toString());</span>
 
-<span class="nc" id="L822">        return tempDir.toFile();</span>
+<span class="nc" id="L826">        return tempDir.toFile();</span>
     }
 
     /**
@@ -834,21 +838,21 @@ public final class OrgSiteSupport {
     public static void commitAndPush(File orgRoot, String message,
                                       String branch, Log log)
             throws MojoException {
-<span class="nc" id="L837">        ReleaseSupport.exec(orgRoot, log, &quot;git&quot;, &quot;add&quot;, &quot;-A&quot;);</span>
+<span class="nc" id="L841">        ReleaseSupport.exec(orgRoot, log, &quot;git&quot;, &quot;add&quot;, &quot;-A&quot;);</span>
 
         // Check if there are changes to commit
-<span class="nc" id="L840">        String status = ReleaseSupport.execCapture(orgRoot,</span>
+<span class="nc" id="L844">        String status = ReleaseSupport.execCapture(orgRoot,</span>
                 &quot;git&quot;, &quot;status&quot;, &quot;--porcelain&quot;);
-<span class="nc bnc" id="L842" title="All 2 branches missed.">        if (status.isBlank()) {</span>
-<span class="nc" id="L843">            log.info(&quot;No changes to commit (fragment unchanged)&quot;);</span>
-<span class="nc" id="L844">            return;</span>
+<span class="nc bnc" id="L846" title="All 2 branches missed.">        if (status.isBlank()) {</span>
+<span class="nc" id="L847">            log.info(&quot;No changes to commit (fragment unchanged)&quot;);</span>
+<span class="nc" id="L848">            return;</span>
         }
 
-<span class="nc" id="L847">        ReleaseSupport.exec(orgRoot, log,</span>
+<span class="nc" id="L851">        ReleaseSupport.exec(orgRoot, log,</span>
                 &quot;git&quot;, &quot;commit&quot;, &quot;-m&quot;, message);
-<span class="nc" id="L849">        ReleaseSupport.exec(orgRoot, log,</span>
+<span class="nc" id="L853">        ReleaseSupport.exec(orgRoot, log,</span>
                 &quot;git&quot;, &quot;push&quot;, &quot;origin&quot;, branch);
-<span class="nc" id="L851">    }</span>
+<span class="nc" id="L855">    }</span>
 
     /**
      * Run the full registration workflow on a two-repo org-site
@@ -879,6 +883,8 @@ public final class OrgSiteSupport {
      *
      * @param callerGitRoot git root of the calling project
      * @param log           Maven logger
+     * @param childMaven    the caller's settings and local repository,
+     *                      for the org site's {@code mvn site}
      * @param srcRepoUrl    git URL of the source repo (has pom)
      * @param pubRepoUrl    git URL of the publish repo (rendered HTML)
      * @param srcBranch     branch in the source repo
@@ -893,6 +899,7 @@ public final class OrgSiteSupport {
      * @throws MojoException if any step fails
      */
     public static void registerProject(File callerGitRoot, Log log,
+                                        ChildMaven childMaven,
                                         String srcRepoUrl, String pubRepoUrl,
                                         String srcBranch, String pubBranch,
                                         String artifactId, String name,
@@ -900,12 +907,12 @@ public final class OrgSiteSupport {
                                         String siteUrl, String githubUrl,
                                         List&lt;String&gt; modules)
             throws MojoException {
-<span class="nc" id="L903">        File srcRoot = cloneOrgRepo(srcRepoUrl, srcBranch, log);</span>
+<span class="nc" id="L910">        File srcRoot = cloneOrgRepo(srcRepoUrl, srcBranch, log);</span>
         try {
-<span class="nc" id="L905">            writeFragment(srcRoot, artifactId, name, description,</span>
+<span class="nc" id="L912">            writeFragment(srcRoot, artifactId, name, description,</span>
                     version, siteUrl, githubUrl, modules);
-<span class="nc" id="L907">            regenerateIndex(srcRoot);</span>
-<span class="nc" id="L908">            regenerateSiteXml(srcRoot);</span>
+<span class="nc" id="L914">            regenerateIndex(srcRoot);</span>
+<span class="nc" id="L915">            regenerateSiteXml(srcRoot);</span>
             // No renderToXhtml here: the source pom has
             // asciidoctor-parser-doxia-module wired into
             // maven-site-plugin's plugin dependencies, so buildSite's
@@ -914,30 +921,32 @@ public final class OrgSiteSupport {
             // target/generated-site/xhtml/index.xhtml produces a
             // second source for index.html and trips the site plugin's
             // duplicate-output check.
-<span class="nc" id="L917">            buildSite(srcRoot, log);</span>
+<span class="nc" id="L924">            buildSite(srcRoot, log, childMaven);</span>
             // Link inline goal references to their latest goal docs in the
             // rendered org-landing HTML before it ships to the publish repo
             // (IKE-Network/ike-issues#783).
-<span class="nc" id="L921">            GoalLinkRewriter.rewriteSiteHtml(</span>
-<span class="nc" id="L922">                    srcRoot.toPath().resolve(&quot;target&quot;).resolve(&quot;site&quot;), log);</span>
-<span class="nc" id="L923">            commitAndPush(srcRoot,</span>
+<span class="nc" id="L928">            GoalLinkRewriter.rewriteSiteHtml(</span>
+<span class="nc" id="L929">                    srcRoot.toPath().resolve(&quot;target&quot;).resolve(&quot;site&quot;), log);</span>
+<span class="nc" id="L930">            commitAndPush(srcRoot,</span>
                     &quot;site: register &quot; + artifactId + &quot; &quot; + version,
                     srcBranch, log);
-<span class="nc" id="L926">            publishToPubRepo(srcRoot, pubRepoUrl, pubBranch,</span>
+<span class="nc" id="L933">            publishToPubRepo(srcRoot, pubRepoUrl, pubBranch,</span>
                     artifactId, version, log);
         } finally {
-<span class="nc" id="L929">            ReleaseSupport.deleteDirectory(srcRoot.toPath());</span>
+<span class="nc" id="L936">            ReleaseSupport.deleteDirectory(srcRoot.toPath());</span>
         }
-<span class="nc" id="L931">    }</span>
+<span class="nc" id="L938">    }</span>
 
     /**
      * Run the full deregistration workflow against the two-repo
      * org-site layout (#367 — mirror of
-     * {@link #registerProject(File, Log, String, String, String,
-     *        String, String, String, String, String, String,
+     * {@link #registerProject(File, Log, ChildMaven, String, String,
+     *        String, String, String, String, String, String, String,
      *        String, List)}).
      *
      * @param log        Maven logger
+     * @param childMaven the caller's settings and local repository,
+     *                   for the org site's {@code mvn site}
      * @param srcRepoUrl git URL of the source repo (has pom)
      * @param pubRepoUrl git URL of the publish repo (rendered HTML)
      * @param srcBranch  branch in the source repo
@@ -945,27 +954,27 @@ public final class OrgSiteSupport {
      * @param artifactId artifact ID to deregister
      * @throws MojoException if any step fails
      */
-    public static void deregisterProject(Log log,
+    public static void deregisterProject(Log log, ChildMaven childMaven,
                                           String srcRepoUrl, String pubRepoUrl,
                                           String srcBranch, String pubBranch,
                                           String artifactId)
             throws MojoException {
-<span class="nc" id="L953">        File srcRoot = cloneOrgRepo(srcRepoUrl, srcBranch, log);</span>
+<span class="nc" id="L962">        File srcRoot = cloneOrgRepo(srcRepoUrl, srcBranch, log);</span>
         try {
-<span class="nc" id="L955">            deleteFragment(srcRoot, artifactId);</span>
-<span class="nc" id="L956">            regenerateIndex(srcRoot);</span>
-<span class="nc" id="L957">            regenerateSiteXml(srcRoot);</span>
+<span class="nc" id="L964">            deleteFragment(srcRoot, artifactId);</span>
+<span class="nc" id="L965">            regenerateIndex(srcRoot);</span>
+<span class="nc" id="L966">            regenerateSiteXml(srcRoot);</span>
             // No renderToXhtml — see registerProject for the rationale.
-<span class="nc" id="L959">            buildSite(srcRoot, log);</span>
-<span class="nc" id="L960">            commitAndPush(srcRoot,</span>
+<span class="nc" id="L968">            buildSite(srcRoot, log, childMaven);</span>
+<span class="nc" id="L969">            commitAndPush(srcRoot,</span>
                     &quot;site: deregister &quot; + artifactId,
                     srcBranch, log);
-<span class="nc" id="L963">            publishToPubRepo(srcRoot, pubRepoUrl, pubBranch,</span>
+<span class="nc" id="L972">            publishToPubRepo(srcRoot, pubRepoUrl, pubBranch,</span>
                     artifactId, &quot;(deregister)&quot;, log);
         } finally {
-<span class="nc" id="L966">            ReleaseSupport.deleteDirectory(srcRoot.toPath());</span>
+<span class="nc" id="L975">            ReleaseSupport.deleteDirectory(srcRoot.toPath());</span>
         }
-<span class="nc" id="L968">    }</span>
+<span class="nc" id="L977">    }</span>
 
     /**
      * Publish the {@code target/site/} contents from a freshly-
@@ -999,76 +1008,76 @@ public final class OrgSiteSupport {
                                          String artifactId, String version,
                                          Log log)
             throws MojoException {
-<span class="nc" id="L1002">        Path siteDir = srcRoot.toPath()</span>
-<span class="nc" id="L1003">                .resolve(&quot;target&quot;).resolve(&quot;site&quot;);</span>
-<span class="nc bnc" id="L1004" title="All 2 branches missed.">        if (!Files.isDirectory(siteDir)) {</span>
-<span class="nc" id="L1005">            throw new MojoException(</span>
+<span class="nc" id="L1011">        Path siteDir = srcRoot.toPath()</span>
+<span class="nc" id="L1012">                .resolve(&quot;target&quot;).resolve(&quot;site&quot;);</span>
+<span class="nc bnc" id="L1013" title="All 2 branches missed.">        if (!Files.isDirectory(siteDir)) {</span>
+<span class="nc" id="L1014">            throw new MojoException(</span>
                     &quot;Source repo's target/site/ does not exist: &quot;
                             + siteDir + &quot;. buildSite likely failed.&quot;);
         }
 
-<span class="nc" id="L1010">        File pubRoot = cloneOrgRepo(pubRepoUrl, pubBranch, log);</span>
+<span class="nc" id="L1019">        File pubRoot = cloneOrgRepo(pubRepoUrl, pubBranch, log);</span>
         try {
             // Wipe everything in pubRoot except .git/. The source
             // build's target/site/ contains .nojekyll and CNAME
             // (from src/site/resources/), so we don't need to
             // preserve anything pre-existing.
-<span class="nc" id="L1016">            try (Stream&lt;Path&gt; entries = Files.list(pubRoot.toPath())) {</span>
-<span class="nc bnc" id="L1017" title="All 2 branches missed.">                for (Path entry : entries.toList()) {</span>
-<span class="nc bnc" id="L1018" title="All 2 branches missed.">                    if (entry.getFileName().toString().equals(&quot;.git&quot;)) {</span>
-<span class="nc" id="L1019">                        continue;</span>
+<span class="nc" id="L1025">            try (Stream&lt;Path&gt; entries = Files.list(pubRoot.toPath())) {</span>
+<span class="nc bnc" id="L1026" title="All 2 branches missed.">                for (Path entry : entries.toList()) {</span>
+<span class="nc bnc" id="L1027" title="All 2 branches missed.">                    if (entry.getFileName().toString().equals(&quot;.git&quot;)) {</span>
+<span class="nc" id="L1028">                        continue;</span>
                     }
-<span class="nc bnc" id="L1021" title="All 2 branches missed.">                    if (Files.isDirectory(entry)) {</span>
-<span class="nc" id="L1022">                        ReleaseSupport.deleteDirectory(entry);</span>
+<span class="nc bnc" id="L1030" title="All 2 branches missed.">                    if (Files.isDirectory(entry)) {</span>
+<span class="nc" id="L1031">                        ReleaseSupport.deleteDirectory(entry);</span>
                     } else {
-<span class="nc" id="L1024">                        Files.delete(entry);</span>
+<span class="nc" id="L1033">                        Files.delete(entry);</span>
                     }
-<span class="nc" id="L1026">                }</span>
-<span class="nc" id="L1027">            } catch (IOException e) {</span>
-<span class="nc" id="L1028">                throw new MojoException(</span>
+<span class="nc" id="L1035">                }</span>
+<span class="nc" id="L1036">            } catch (IOException e) {</span>
+<span class="nc" id="L1037">                throw new MojoException(</span>
                         &quot;Failed to clear publish repo before copy: &quot;
-<span class="nc" id="L1030">                                + e.getMessage(), e);</span>
-<span class="nc" id="L1031">            }</span>
+<span class="nc" id="L1039">                                + e.getMessage(), e);</span>
+<span class="nc" id="L1040">            }</span>
 
             try {
-<span class="nc" id="L1034">                ReleaseSupport.copyDirectory(siteDir, pubRoot.toPath());</span>
-<span class="nc" id="L1035">            } catch (IOException e) {</span>
-<span class="nc" id="L1036">                throw new MojoException(</span>
+<span class="nc" id="L1043">                ReleaseSupport.copyDirectory(siteDir, pubRoot.toPath());</span>
+<span class="nc" id="L1044">            } catch (IOException e) {</span>
+<span class="nc" id="L1045">                throw new MojoException(</span>
                         &quot;Failed to copy target/site to publish repo: &quot;
-<span class="nc" id="L1038">                                + e.getMessage(), e);</span>
-<span class="nc" id="L1039">            }</span>
+<span class="nc" id="L1047">                                + e.getMessage(), e);</span>
+<span class="nc" id="L1048">            }</span>
 
             // Commit + push. If the rendered output happens to be
             // byte-identical to the previous publish (rare —
             // outputTimestamp moves), `git commit` will fail with
             // 'nothing to commit'; tolerate that as a no-op
             // publish.
-<span class="nc" id="L1046">            ReleaseSupport.exec(pubRoot, log, &quot;git&quot;, &quot;add&quot;, &quot;-A&quot;);</span>
+<span class="nc" id="L1055">            ReleaseSupport.exec(pubRoot, log, &quot;git&quot;, &quot;add&quot;, &quot;-A&quot;);</span>
             String status;
             try {
-<span class="nc" id="L1049">                status = ReleaseSupport.execCapture(pubRoot,</span>
-<span class="nc" id="L1050">                        &quot;git&quot;, &quot;status&quot;, &quot;--porcelain&quot;).trim();</span>
-<span class="nc" id="L1051">            } catch (MojoException e) {</span>
-<span class="nc" id="L1052">                status = &quot;&quot;;</span>
-<span class="nc" id="L1053">            }</span>
-<span class="nc bnc" id="L1054" title="All 2 branches missed.">            if (status.isEmpty()) {</span>
-<span class="nc" id="L1055">                log.info(&quot;  Publish repo unchanged after rebuild — &quot;</span>
+<span class="nc" id="L1058">                status = ReleaseSupport.execCapture(pubRoot,</span>
+<span class="nc" id="L1059">                        &quot;git&quot;, &quot;status&quot;, &quot;--porcelain&quot;).trim();</span>
+<span class="nc" id="L1060">            } catch (MojoException e) {</span>
+<span class="nc" id="L1061">                status = &quot;&quot;;</span>
+<span class="nc" id="L1062">            }</span>
+<span class="nc bnc" id="L1063" title="All 2 branches missed.">            if (status.isEmpty()) {</span>
+<span class="nc" id="L1064">                log.info(&quot;  Publish repo unchanged after rebuild — &quot;</span>
                         + &quot;nothing to push.&quot;);
-<span class="nc" id="L1057">                return;</span>
+<span class="nc" id="L1066">                return;</span>
             }
-<span class="nc" id="L1059">            String message = &quot;site: publish &quot;</span>
+<span class="nc" id="L1068">            String message = &quot;site: publish &quot;</span>
                     + artifactId + &quot; &quot; + version
                     + &quot; (auto-register, #367)&quot;;
-<span class="nc" id="L1062">            ReleaseSupport.exec(pubRoot, log,</span>
+<span class="nc" id="L1071">            ReleaseSupport.exec(pubRoot, log,</span>
                     &quot;git&quot;, &quot;commit&quot;, &quot;-m&quot;, message);
-<span class="nc" id="L1064">            ReleaseSupport.exec(pubRoot, log,</span>
+<span class="nc" id="L1073">            ReleaseSupport.exec(pubRoot, log,</span>
                     &quot;git&quot;, &quot;push&quot;, &quot;origin&quot;, pubBranch);
-<span class="nc" id="L1066">            log.info(&quot;  Org-site updated: &quot;</span>
+<span class="nc" id="L1075">            log.info(&quot;  Org-site updated: &quot;</span>
                     + artifactId + &quot; &quot; + version);
         } finally {
-<span class="nc" id="L1069">            ReleaseSupport.deleteDirectory(pubRoot.toPath());</span>
+<span class="nc" id="L1078">            ReleaseSupport.deleteDirectory(pubRoot.toPath());</span>
         }
-<span class="nc" id="L1071">    }</span>
+<span class="nc" id="L1080">    }</span>
 
     // ── Internal helpers ─────────────────────────────────────────────
 
@@ -1084,25 +1093,25 @@ public final class OrgSiteSupport {
      */
     static File resolveMaven(File repoRoot, Log log)
             throws MojoException {
-<span class="fc" id="L1087">        File mvnw = new File(repoRoot, &quot;mvnw&quot;);</span>
-<span class="pc bpc" id="L1088" title="1 of 4 branches missed.">        if (mvnw.isFile() &amp;&amp; mvnw.canExecute()) {</span>
-<span class="fc" id="L1089">            return mvnw;</span>
+<span class="fc" id="L1096">        File mvnw = new File(repoRoot, &quot;mvnw&quot;);</span>
+<span class="pc bpc" id="L1097" title="1 of 4 branches missed.">        if (mvnw.isFile() &amp;&amp; mvnw.canExecute()) {</span>
+<span class="fc" id="L1098">            return mvnw;</span>
         }
-<span class="fc" id="L1091">        String mavenHome = System.getProperty(&quot;maven.home&quot;);</span>
-<span class="pc bpc" id="L1092" title="2 of 4 branches missed.">        if (mavenHome != null &amp;&amp; !mavenHome.isBlank()) {</span>
-<span class="fc" id="L1093">            boolean windows = System.getProperty(&quot;os.name&quot;, &quot;&quot;)</span>
-<span class="fc" id="L1094">                    .toLowerCase(java.util.Locale.ROOT).contains(&quot;win&quot;);</span>
-<span class="fc" id="L1095">            File mvn = new File(mavenHome,</span>
-<span class="pc bpc" id="L1096" title="1 of 2 branches missed.">                    &quot;bin/&quot; + (windows ? &quot;mvn.cmd&quot; : &quot;mvn&quot;));</span>
-<span class="pc bpc" id="L1097" title="1 of 2 branches missed.">            if (mvn.isFile()) {</span>
-<span class="fc" id="L1098">                return mvn;</span>
+<span class="fc" id="L1100">        String mavenHome = System.getProperty(&quot;maven.home&quot;);</span>
+<span class="pc bpc" id="L1101" title="2 of 4 branches missed.">        if (mavenHome != null &amp;&amp; !mavenHome.isBlank()) {</span>
+<span class="fc" id="L1102">            boolean windows = System.getProperty(&quot;os.name&quot;, &quot;&quot;)</span>
+<span class="fc" id="L1103">                    .toLowerCase(java.util.Locale.ROOT).contains(&quot;win&quot;);</span>
+<span class="fc" id="L1104">            File mvn = new File(mavenHome,</span>
+<span class="pc bpc" id="L1105" title="1 of 2 branches missed.">                    &quot;bin/&quot; + (windows ? &quot;mvn.cmd&quot; : &quot;mvn&quot;));</span>
+<span class="pc bpc" id="L1106" title="1 of 2 branches missed.">            if (mvn.isFile()) {</span>
+<span class="fc" id="L1107">                return mvn;</span>
             }
         }
         try {
-<span class="nc" id="L1102">            String path = ReleaseSupport.execCapture(repoRoot, &quot;which&quot;, &quot;mvn&quot;);</span>
-<span class="nc" id="L1103">            return new File(path.trim());</span>
-<span class="nc" id="L1104">        } catch (Exception e) {</span>
-<span class="nc" id="L1105">            throw new MojoException(</span>
+<span class="nc" id="L1111">            String path = ReleaseSupport.execCapture(repoRoot, &quot;which&quot;, &quot;mvn&quot;);</span>
+<span class="nc" id="L1112">            return new File(path.trim());</span>
+<span class="nc" id="L1113">        } catch (Exception e) {</span>
+<span class="nc" id="L1114">            throw new MojoException(</span>
                     &quot;No Maven wrapper, maven.home, or system 'mvn' found&quot;, e);
         }
     }

@@ -143,6 +143,16 @@ Failure recovery: re-run `ike:release-publish` and it picks up where the previou
 
 If your reactor is the one that **builds** `ike-maven-plugin` (i.e., `ike-tooling` itself), see [Self-host bootstrap pattern](self-host-bootstrap.html)[3] for how the release flow’s site invocations sidestep the reactor cycle.
 
+#### [#the-mavens-a-release-starts-run-on-your-settings](#the-mavens-a-release-starts-run-on-your-settings)The Mavens a release starts run on your settings
+
+Each build step of a release — `verify`, `clean install`, `clean deploy`, the site build and staging, `jreleaser:deploy` — runs in a Maven of its own, started through the project’s wrapper. That Maven reads the settings you gave the goal, not those of whichever user runs it (IKE-Network/ike-issues#1469):
+
+- `-s` (or `-Dmaven.user.settings`) names its user settings file;
+- `-is` names its installation settings, and `-ps` its project settings;
+- `-Dmaven.repo.local` names its local repository.
+
+Each is passed on only when you gave it; with none given, the child reads its user’s settings as before. Other `-D` values and `-P` profiles are not passed on: the release names what each step needs. The retry script a CI release writes passes the same arguments to every Maven it runs.
+
 ### [#ike-verify-release-published](#ike-verify-release-published)ike:verify-release-published
 
 Verify that all six post-release publication targets are reachable for a given project + version. Read-only; exits non-zero on any check failure so it composes into shell pipelines and CI.
@@ -199,6 +209,8 @@ mvn ike:site-publish -Dsite=removed               # uninstall: remove the deploy
 ```
 
 The `-Dsite=removed` form replaces both the old `clean-site` (stale snapshot/checkpoint cleanup) and `deregister-site` goals — uninstall includes stale-dir cleanup and org-index removal. Use `ike:site-draft` to preview any of these without writing.
+
+The site build and staging, and the rebuild of the org landing page, each run in a Maven of their own. Like the release goals' Mavens, each reads the settings file, installation and project settings and local repository you gave the goal — see [The Mavens a release starts run on your settings](#child-maven-settings).
 
 ## [#bom-generation](#bom-generation)BOM generation
 
