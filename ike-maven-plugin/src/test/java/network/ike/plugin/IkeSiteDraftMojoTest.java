@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Pre-#465 the goal stripped {@code -SNAPSHOT} from the working-tree
  * POM, which produced {@code 3} on a workspace that had only released
- * v2. The new resolver queries git for {@code v*} tags ordered by
+ * v2. The new resolver queries git for release tags ordered by
  * version (not lexical) and returns the latest.
  */
 class IkeSiteDraftMojoTest {
@@ -75,6 +75,17 @@ class IkeSiteDraftMojoTest {
 
         assertThat(IkeSiteDraftMojo.latestReleaseTag(repo))
                 .contains("1");
+    }
+
+    @Test
+    void reads_a_repository_with_bare_tags() throws Exception {
+        File repo = initGitRepo(tempDir, "bare-tags");
+        addAndCommit(repo, "initial");
+        gitTag(repo, "1.59.4");
+        gitTag(repo, "1.127.1");
+
+        assertThat(IkeSiteDraftMojo.latestReleaseTag(repo))
+                .contains("1.127.1");
     }
 
     @Test

@@ -110,7 +110,7 @@ public final class ReleaseReport {
                 + "**Version:** " + oldVersion + " → " + releaseVersion + "\n"
                 + "**Next version:** " + nextVersion + "\n"
                 + "**Release branch:** " + releaseBranch + "\n"
-                + "**Tag:** v" + releaseVersion + "\n"
+                + "**Tag:** " + ctx.request().releaseTag() + "\n"
                 + "**Timestamp:** " + releaseTimestamp + "\n\n");
 
         // Foundation upgrades (#706) — a cascade-only rebuild's "what
@@ -142,7 +142,7 @@ public final class ReleaseReport {
                 .append(" resolve `${project.version}` in all POMs\n");
         local.append("5. ").append(verb).append(" run `mvnw clean verify -B`\n");
         local.append("6. ").append(verb)
-                .append(" commit and tag `v").append(releaseVersion)
+                .append(" commit and tag `").append(ctx.request().releaseTag())
                 .append("`\n");
         local.append("7. ").append(verb)
                 .append(" merge `").append(releaseBranch).append("` to main\n");
@@ -159,15 +159,15 @@ public final class ReleaseReport {
                     .append(" generate site\n");
         }
         external.append(step++).append(". ").append(verb)
-                .append(" deploy to Nexus from tag `v")
-                .append(releaseVersion).append("`")
+                .append(" deploy to Nexus from tag `")
+                .append(ctx.request().releaseTag()).append("`")
                 .append(deployAttemptSuffix(
                         nexus.attempts(), nexusDeployMaxAttempts))
                 .append('\n');
         if (publishToCentral) {
             external.append(step++).append(". ").append(verb)
-                    .append(" publish to Maven Central from tag `v")
-                    .append(releaseVersion).append("`")
+                    .append(" publish to Maven Central from tag `")
+                    .append(ctx.request().releaseTag()).append("`")
                     .append(centralOutcomeSuffix(central, centralDeployMaxAttempts))
                     .append('\n');
         }

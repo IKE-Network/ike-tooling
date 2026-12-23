@@ -66,7 +66,7 @@ public final class FinalizePhase {
 
         if (input.hasOrigin()) {
             ReleaseSupport.exec(ctx.gitRoot(), ctx.log(),
-                    "git", "push", "origin", "v" + input.releaseVersion());
+                    "git", "push", "origin", ctx.request().releaseTag());
             tagPushed = true;
             ReleaseSupport.exec(ctx.gitRoot(), ctx.log(),
                     "git", "push", "origin", "main");
@@ -85,7 +85,7 @@ public final class FinalizePhase {
 
     /**
      * Closes the issues this release's commits resolved that are still
-     * open, creates the GitHub Release for {@code v<version>} with
+     * open, creates the GitHub Release for the release tag with
      * milestone-based release notes, then closes the milestone.
      *
      * <p>Looks for a milestone named {@code <projectId> v<version>}
@@ -110,6 +110,7 @@ public final class FinalizePhase {
             java.util.List<network.ike.plugin.CascadeBump> foundationUpgrades) {
         File gitRoot = ctx.gitRoot();
         String issueRepo = ctx.request().issueRepo();
+        String tag = ctx.request().releaseTag();
         String milestoneName = projectId + " v" + version;
 
         // Close the issues this release's commits resolved (Fixes/Closes/
@@ -121,7 +122,7 @@ public final class FinalizePhase {
         // below.
         try {
             ReleaseNotesSupport.closeReferencedIssues(
-                    gitRoot, null, "v" + version, issueRepo, ctx.log());
+                    gitRoot, null, tag, issueRepo, ctx.log());
         } catch (Exception e) {
             ctx.log().warn("Could not close referenced issues "
                     + "(release succeeded): " + e.getMessage());
@@ -136,7 +137,7 @@ public final class FinalizePhase {
             // auto-notes (IKE-Network/ike-issues#775).
             notesFile = ReleaseNotesSupport.generateToFile(
                     issueRepo, milestoneName, foundationUpgrades,
-                    gitRoot, "v" + version, ctx.log());
+                    gitRoot, tag, ctx.log());
         } catch (Exception e) {
             // A GitHub API failure here (rate limit, auth, network) must not
             // fail a release whose artifacts have already shipped — fall back
@@ -153,7 +154,7 @@ public final class FinalizePhase {
                 // is logged by ReleaseNotesSupport; keep this generic.
                 ctx.log().info("Release notes generated for: " + milestoneName);
                 ReleaseSupport.exec(gitRoot, ctx.log(),
-                        "gh", "release", "create", "v" + version,
+                        "gh", "release", "create", tag,
                         "--title", version,
                         "--notes-file", notesFile.toString(),
                         "--verify-tag");
@@ -161,14 +162,14 @@ public final class FinalizePhase {
                 ctx.log().info("No milestone \"" + milestoneName
                         + "\" found — using auto-generated notes");
                 ReleaseSupport.exec(gitRoot, ctx.log(),
-                        "gh", "release", "create", "v" + version,
+                        "gh", "release", "create", tag,
                         "--title", version,
                         "--generate-notes", "--verify-tag");
             }
         } catch (Exception e) {
             ctx.log().warn("GitHub Release creation failed "
                     + "(gh CLI may not be installed): " + e.getMessage());
-            ctx.log().warn("Run manually: gh release create v" + version
+            ctx.log().warn("Run manually: gh release create " + tag
                     + " --title " + version + " --generate-notes");
         }
 

@@ -34,6 +34,7 @@ import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.stream.Collectors;
 
@@ -306,6 +307,19 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
             defaultValue = ResolutionScope.NAME_NEXUS)
     String resolutionScope;
 
+    /**
+     * How this repository names its release tags: {@code V_PREFIXED}
+     * ({@code v25}) or {@code BARE} ({@code 1.127.2}). A repository that
+     * also releases as a member of a working set declares the working
+     * set's style in its own root POM, because a release of the
+     * repository alone cannot see the working set's setting. A publish is
+     * refused when most of the repository's release tags have the other
+     * style; a draft warns.
+     */
+    @Parameter(property = ReleaseTagStyle.PROPERTY,
+            defaultValue = "V_PREFIXED")
+    ReleaseTagStyle tagStyle = ReleaseTagStyle.V_PREFIXED;
+
     /** Override working directory for tests. If null, uses current directory. */
     File baseDir;
 
@@ -355,6 +369,15 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                     + "' (default) or '" + ResolutionScope.NAME_CENTRAL + "' (#705).");
         }
 
+        // One tag style per repository: refuse to start a second one.
+        Optional<String> tagConflict = tagStyle.conflictIn(gitRoot);
+        if (tagConflict.isPresent()) {
+            if (publish) {
+                throw new MojoException(tagConflict.get());
+            }
+            getLog().warn("The publish would refuse: " + tagConflict.get());
+        }
+
         // Validate branch and detect resume scenario (#111)
         String currentBranch = ReleaseSupport.currentBranch(gitRoot);
         String releaseBranch = "release/" + releaseVersion;
@@ -400,7 +423,8 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 publishSite, nonRecursiveSite, skipOrgSite, publishToCentral,
                 nexusDeployMaxAttempts, nexusDeployBackoffSeconds, skipNexusDeploy,
                 centralDeployMaxAttempts, centralDeployBackoffSeconds, skipCentralDeploy,
-                centralDeployAsync, centralSentinelDir, issueRepo, ignoreWarnings);
+                centralDeployAsync, centralSentinelDir, issueRepo, ignoreWarnings,
+                tagStyle);
         // Every Maven the release starts runs on this Maven's settings
         // and local repository (IKE-Network/ike-issues#1469).
         ReleaseContext earlyCtx = new ReleaseContext(gitRoot, null, getLog(), request,
@@ -424,6 +448,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         // Resolve Maven wrapper (publish path only — draft returned above).
         File mvnw = ReleaseSupport.resolveMavenWrapper(gitRoot, getLog());
         ReleaseContext ctx = earlyCtx.withMvnw(mvnw);
+        String releaseTag = request.releaseTag();
 
         // Build environment audit (needs mvnw for --version)
         logAudit(ctx, currentBranch, releaseBranch, oldVersion, projectId);
@@ -459,7 +484,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         // to main on any exit path; foreign mid-flight changes are
         // stashed first (ike-issues#373).
         try (WorktreeGuard worktreeGuard = WorktreeGuard.detach(ctx,
-                "v" + releaseVersion,
+                releaseTag,
                 () -> stashForeignWorktreeChanges(ctx, releaseVersion))) {
             // ── Site generation (must succeed before Nexus deploy) ────
             // A release without a valid site is incomplete. The tag
@@ -600,7 +625,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                                 + "failed (non-fatal): " + e.getMessage());
                         getLog().warn("    The release itself is "
                                 + "complete. To retry: cd to a checkout "
-                                + "at the v" + releaseVersion
+                                + "at the " + releaseTag
                                 + " tag and run "
                                 + "mvn ike:site-publish -DupdateSite=false");
                     }
@@ -656,7 +681,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
 
         getLog().info("");
         getLog().info("Release " + releaseVersion + " complete.");
-        getLog().info("  Tagged: v" + releaseVersion);
+        getLog().info("  Tagged: " + releaseTag);
         // Two-phase deploy outcome (#482). Nexus is mandatory and a
         // failure aborts before this point, so a successful release
         // by definition has the Nexus outcome marked succeeded — but
@@ -687,7 +712,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                         + centralOutcome.attempts() + "/"
                         + centralDeployMaxAttempts + " cycles — "
                         + "Nexus has v" + releaseVersion + "; "
-                        + "retry: checkout v" + releaseVersion
+                        + "retry: checkout " + tagStyle.tagFor(releaseVersion)
                         + " and run `mvn jreleaser:deploy`");
             }
         }
@@ -812,7 +837,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                     + "; internal consumers are unblocked. To push "
                     + "to Central later: set the missing env var(s) "
                     + "(typically via `op run --env-file=~/.config/"
-                    + "ike/release.env`), check out v" + releaseVersion
+                    + "ike/release.env`), check out " + tagStyle.tagFor(releaseVersion)
                     + ", and run `mvn jreleaser:deploy`.");
             return;
         }
@@ -1324,7 +1349,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         getLog().info("  Next version:   " + nextVersion);
         getLog().info("  Source branch:  " + branch);
         getLog().info("  Release branch: " + releaseBranch);
-        getLog().info("  Tag:            v" + releaseVersion);
+        getLog().info("  Tag:            " + tagStyle.tagFor(releaseVersion));
         getLog().info("  Project:        " + projectId);
         getLog().info("  Publish site:   " + publishSite);
         getLog().info("  Skip verify:    " + skipVerify);
@@ -1530,7 +1555,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         getLog().warn("Site deploy/publish failed: " + errorMessage);
         getLog().warn("Nexus deploy succeeded — artifacts are published.");
         getLog().warn("To retry site deploy manually:");
-        getLog().warn("  git checkout v" + version);
+        getLog().warn("  git checkout " + tagStyle.tagFor(version));
         getLog().warn("  mvn site:deploy -B -T 1");
         getLog().warn("  git checkout main");
         getLog().warn("");

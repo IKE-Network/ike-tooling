@@ -104,6 +104,11 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
     @Parameter(property = "skipGithubRelease", defaultValue = "false")
     boolean skipGithubRelease;
 
+    /** How the project names its release tags; see {@link ReleaseTagStyle}. */
+    @Parameter(property = ReleaseTagStyle.PROPERTY,
+            defaultValue = "V_PREFIXED")
+    ReleaseTagStyle tagStyle = ReleaseTagStyle.V_PREFIXED;
+
     /**
      * Skip the gh-pages tree walk. The walk asks the GitHub API for
      * the project's published {@code gh-pages} tree, enumerates every
@@ -273,13 +278,13 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
 
         // GitHub release
         if (skipGithubRelease) {
-            results.add(CheckResult.skipped("GitHub release v" + version,
+            results.add(CheckResult.skipped("GitHub release " + tagStyle.tagFor(version),
                     "(skipped)"));
         } else {
             String ghUrl = "https://api.github.com/repos/"
                     + githubOrg + "/" + projectId
-                    + "/releases/tags/v" + version;
-            results.add(httpCheck("GitHub release v" + version, ghUrl));
+                    + "/releases/tags/" + tagStyle.tagFor(version);
+            results.add(httpCheck("GitHub release " + tagStyle.tagFor(version), ghUrl));
         }
 
         // Subproject topology checks — cross-reference the reactor's

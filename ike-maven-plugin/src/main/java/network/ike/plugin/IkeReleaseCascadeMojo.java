@@ -420,16 +420,9 @@ public class IkeReleaseCascadeMojo extends AbstractGoalMojo {
         }
     }
 
-    /** The newest {@code v*} release tag in a repo, or null. */
+    /** The newest release tag in a repo, of either style, or null. */
     static String latestReleaseTag(File dir) {
-        try {
-            String tags = ReleaseSupport.execCapture(dir, "git", "tag",
-                    "-l", "v*", "--sort=-version:refname");
-            return tags == null || tags.isBlank() ? null
-                    : tags.lines().findFirst().orElse(null);
-        } catch (RuntimeException e) {
-            return null;
-        }
+        return ReleaseTagStyle.latestTagIn(dir).orElse(null);
     }
 
     /**

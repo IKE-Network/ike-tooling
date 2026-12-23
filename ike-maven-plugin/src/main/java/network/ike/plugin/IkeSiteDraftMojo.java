@@ -297,37 +297,18 @@ public class IkeSiteDraftMojo implements org.apache.maven.api.plugin.Mojo {
      * an artifact Maven Central actually serves, not the next planned
      * version (IKE-Network/ike-issues#465).
      *
-     * <p>Tags are matched against the pattern {@code v*}. The
-     * {@code v} prefix is stripped from the returned value. Tag
-     * ordering uses {@code --sort=-v:refname} so {@code v10} > {@code v9}
-     * regardless of git's default lexical sort. Returns {@link Optional#empty}
-     * for repositories with no {@code v*} tags — the caller then
-     * falls back to the legacy {@code -SNAPSHOT}-stripped POM
+     * <p>Release tags of either style count ({@code v10} or {@code 10},
+     * see {@link ReleaseTagStyle}), ordered by version. Returns
+     * {@link Optional#empty} for repositories with no release tags; the
+     * caller then falls back to the legacy {@code -SNAPSHOT}-stripped POM
      * version.
      *
      * @param gitRoot root of the calling project's git working tree
      * @return the latest released version (e.g. {@code "2"}), or
-     *         empty if no {@code v*} tags exist
+     *         empty if no release tags exist
      */
     static Optional<String> latestReleaseTag(File gitRoot) {
-        try {
-            String out = ReleaseSupport.execCapture(gitRoot,
-                    "git", "for-each-ref",
-                    "--sort=-v:refname",
-                    "--count=1",
-                    "--format=%(refname:short)",
-                    "refs/tags/v*");
-            String tag = out == null ? "" : out.trim();
-            if (tag.isEmpty()) {
-                return Optional.empty();
-            }
-            if (tag.startsWith("v")) {
-                tag = tag.substring(1);
-            }
-            return tag.isEmpty() ? Optional.empty() : Optional.of(tag);
-        } catch (RuntimeException e) {
-            return Optional.empty();
-        }
+        return ReleaseTagStyle.latestVersionIn(gitRoot);
     }
 
     /**

@@ -77,7 +77,7 @@ public final class LocalPhase {
         mergeToMain(releaseBranch, releaseVersion);
         postBump(rootPom, nextVersion, releaseBranch);
 
-        return new LocalOutcome("v" + releaseVersion, true, true, true);
+        return new LocalOutcome(ctx.request().releaseTag(), true, true, true);
     }
 
     /**
@@ -230,7 +230,7 @@ public final class LocalPhase {
 
     /**
      * B17 + B18 — release commit on {@code release/<version>}, then
-     * {@code git tag -a v<version>}. The tag creation is the
+     * {@code git tag -a} in the repository's tag style. The tag creation is the
      * irreversibility boundary of the local phase.
      */
     private void commitAndTag(List<File> resolvedPoms,
@@ -243,7 +243,7 @@ public final class LocalPhase {
                 "release: set version to " + releaseVersion);
 
         ReleaseSupport.exec(gitRoot, ctx.log(),
-                "git", "tag", "-a", "v" + releaseVersion,
+                "git", "tag", "-a", ctx.request().releaseTag(),
                 "-m", "Release " + releaseVersion);
     }
 

@@ -1,5 +1,7 @@
 package network.ike.plugin.release;
 
+import network.ike.plugin.ReleaseTagStyle;
+
 /**
  * Immutable user-supplied inputs for one invocation of the release pipeline.
  *
@@ -36,6 +38,7 @@ package network.ike.plugin.release;
  * @param centralSentinelDir         override directory for the Central async sentinel/log files
  * @param issueRepo                  GitHub repo (owner/name) hosting the release milestone
  * @param ignoreWarnings             proceed past preflight warnings (errors still abort)
+ * @param tagStyle                   how the repository names its release tags
  */
 public record ReleaseRequest(
         String releaseVersion,
@@ -56,7 +59,8 @@ public record ReleaseRequest(
         boolean centralDeployAsync,
         String centralSentinelDir,
         String issueRepo,
-        boolean ignoreWarnings) {
+        boolean ignoreWarnings,
+        ReleaseTagStyle tagStyle) {
 
     /**
      * Returns {@code true} when this request is for a draft preview, not a real release.
@@ -68,5 +72,14 @@ public record ReleaseRequest(
      */
     public boolean draft() {
         return !publish;
+    }
+
+    /**
+     * The git tag of this release, in the repository's tag style.
+     *
+     * @return the tag, e.g. {@code v25} or {@code 1.127.2}
+     */
+    public String releaseTag() {
+        return tagStyle.tagFor(releaseVersion);
     }
 }

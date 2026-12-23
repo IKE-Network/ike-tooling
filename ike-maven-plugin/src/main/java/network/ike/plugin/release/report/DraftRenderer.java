@@ -63,7 +63,7 @@ public final class DraftRenderer {
         ctx.log().info("[DRAFT] Would resolve ${project.version} -> "
                 + releaseVersion + " in all POMs");
         ctx.log().info("[DRAFT] Would run: mvnw clean verify -B");
-        ctx.log().info("[DRAFT] Would commit, tag v" + releaseVersion);
+        ctx.log().info("[DRAFT] Would commit, tag " + ctx.request().releaseTag());
         ctx.log().info("[DRAFT] Would restore ${project.version} references");
         ctx.log().info("[DRAFT] Would merge " + releaseBranch + " to main");
         ctx.log().info("[DRAFT] Would bump to next version: " + nextVersion);
@@ -73,8 +73,8 @@ public final class DraftRenderer {
         }
         ctx.log().info("[DRAFT] Would " + (publishToCentral
                 ? "publish to Maven Central via JReleaser"
-                : "deploy to Nexus") + " from tag v"
-                + releaseVersion + " (critical)");
+                : "deploy to Nexus") + " from tag "
+                + ctx.request().releaseTag() + " (critical)");
         if (publishSite) {
             ctx.log().info("[DRAFT] Would force-push staged site "
                     + "to gh-pages on origin (best-effort)");

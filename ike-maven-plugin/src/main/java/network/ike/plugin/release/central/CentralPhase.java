@@ -103,8 +103,8 @@ public final class CentralPhase {
                 + maxAttempts + " cycles. "
                 + "Nexus already has v" + releaseVersion
                 + "; tag and main will still publish. "
-                + "To retry Central later: check out v"
-                + releaseVersion + " and run "
+                + "To retry Central later: check out "
+                + ctx.request().releaseTag() + " and run "
                 + "`mvn jreleaser:deploy`.");
         return CompletableFuture.completedFuture(outcome);
     }

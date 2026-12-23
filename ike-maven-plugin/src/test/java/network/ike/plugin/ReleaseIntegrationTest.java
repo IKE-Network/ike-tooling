@@ -185,6 +185,55 @@ class ReleaseIntegrationTest {
                 .hasMessageContaining("already exists");
     }
 
+    // ── Tag style ───────────────────────────────────────────────────
+
+    @Test
+    void release_bareStyle_tagsWithoutPrefix() throws Exception {
+        createReleaseProject(tempDir);
+        exec(tempDir, "git", "tag", "0.9.0");
+
+        ReleaseDraftMojo mojo = createMojo();
+        mojo.baseDir = tempDir.toFile();
+        mojo.skipVerify = true;
+        mojo.publish = true;
+        mojo.skipNexusDeploy = true;
+        mojo.tagStyle = ReleaseTagStyle.BARE;
+
+        try {
+            mojo.execute();
+        } catch (MojoException e) {
+            // Expected — external phase failure
+        }
+
+        assertThat(execCapture(tempDir, "git", "tag", "-l").lines())
+                .containsExactlyInAnyOrder("0.9.0", "1.0.0");
+    }
+
+    @Test
+    void release_styleAgainstHistory_refusesBeforeChangingAnything()
+            throws Exception {
+        createReleaseProject(tempDir);
+        exec(tempDir, "git", "tag", "0.9.0");
+        String headBefore = execCapture(tempDir, "git", "rev-parse", "HEAD");
+
+        ReleaseDraftMojo mojo = createMojo();
+        mojo.baseDir = tempDir.toFile();
+        mojo.skipVerify = true;
+        mojo.publish = true;
+        mojo.skipNexusDeploy = true;
+
+        assertThatThrownBy(mojo::execute)
+                .isInstanceOf(MojoException.class)
+                .hasMessageContaining(
+                        "<ike.release.tagStyle>BARE</ike.release.tagStyle>");
+        assertThat(execCapture(tempDir, "git", "tag", "-l").strip())
+                .isEqualTo("0.9.0");
+        assertThat(execCapture(tempDir, "git", "rev-parse", "HEAD"))
+                .isEqualTo(headBefore);
+        assertThat(execCapture(tempDir, "git", "branch", "-l", "release/*"))
+                .isBlank();
+    }
+
     // ── Version defaulting ──────────────────────────────────────────
 
     @Test
