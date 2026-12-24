@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang=""><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="stylesheet" href="jacoco-resources/ike-theme.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ReleaseTagStyle.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><a href="../index.html" style="font-weight:bold;margin-right:8px">← Project Site</a> | <span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">IKE Workspace Model</a> &gt; <a href="index.source.html" class="el_package">network.ike.plugin</a> &gt; <span class="el_source">ReleaseTagStyle.java</span></div><h1>ReleaseTagStyle.java</h1><pre class="source lang-java linenums">package network.ike.plugin;
+
+import org.apache.maven.api.plugin.MojoException;
+
+import java.io.File;
+import java.math.BigInteger;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+/**
+ * How a repository names its release tags. IKE's own repositories carry
+ * {@code v}-prefixed tags ({@code v160}); the repositories of the Komet
+ * working set carry bare version tags ({@code 1.127.1}).
+ *
+ * &lt;p&gt;A repository keeps one style. The style governs the tags a release
+ * writes and the tags read back as &quot;the last release&quot;, for the goal that
+ * releases one repository ({@code ike:release-publish}) as for the goals
+ * that release a working set. When the two disagreed, a repository of a
+ * bare-tagged working set that was released alone gained a {@code v} tag,
+ * and the working set could no longer see that release.
+ *
+ * &lt;p&gt;Select it in the root POM of the repository, or of the working set:
+ * {@code &lt;ike.release.tagStyle&gt;BARE&lt;/ike.release.tagStyle&gt;}.
+ */
+<span class="fc" id="L28">public enum ReleaseTagStyle {</span>
+
+    /** IKE's own convention: {@code v160}, {@code v1.127.2}. */
+<span class="fc" id="L31">    V_PREFIXED(&quot;v&quot;),</span>
+
+    /** A version with no prefix: {@code 1.127.2}. */
+<span class="fc" id="L34">    BARE(&quot;&quot;);</span>
+
+    /** The POM property, and goal parameter, that selects the style. */
+    public static final String PROPERTY = &quot;ike.release.tagStyle&quot;;
+
+    private final String prefix;
+    private final Pattern releaseTagPattern;
+
+<span class="fc" id="L42">    ReleaseTagStyle(String prefix) {</span>
+<span class="fc" id="L43">        this.prefix = prefix;</span>
+<span class="fc" id="L44">        this.releaseTagPattern = Pattern.compile(</span>
+<span class="fc" id="L45">                &quot;^&quot; + Pattern.quote(prefix) + &quot;\\d+(\\.\\d+)*$&quot;);</span>
+<span class="fc" id="L46">    }</span>
+
+    /**
+     * The tag naming this release version in this style.
+     *
+     * @param version the release version, e.g. {@code 1.127.2}
+     * @return the tag name, e.g. {@code v1.127.2} or {@code 1.127.2}
+     */
+    public String tagFor(String version) {
+<span class="fc" id="L55">        return prefix + version;</span>
+    }
+
+    /**
+     * The version a tag in this style names, the inverse of
+     * {@link #tagFor}.
+     *
+     * @param tag a tag for which {@link #isReleaseTag} is true
+     * @return the version portion, with any prefix removed
+     */
+    public String versionOf(String tag) {
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">        return tag.startsWith(prefix) ? tag.substring(prefix.length()) : tag;</span>
+    }
+
+    /**
+     * The {@code git tag -l} glob selecting candidate release tags. It is
+     * deliberately loose: a glob cannot express &quot;digits and dots only&quot;, so
+     * {@link #isReleaseTag} does the real filtering.
+     *
+     * @return the glob pattern
+     */
+    public String tagGlob() {
+<span class="nc" id="L77">        return prefix + &quot;[0-9]*&quot;;</span>
+    }
+
+    /**
+     * Whether a tag names a release in this style: the prefix followed by
+     * a dotted run of digits and nothing else. {@code 1.43.0} is a
+     * release; {@code 19-sep-2023-0542pm} beside it is not.
+     *
+     * @param tag the tag name to test
+     * @return {@code true} when the tag names a release
+     */
+    public boolean isReleaseTag(String tag) {
+<span class="pc bpc" id="L89" title="1 of 4 branches missed.">        return tag != null &amp;&amp; releaseTagPattern.matcher(tag.strip()).matches();</span>
+    }
+
+    /**
+     * The newest release tag of a repository in this style, by version.
+     *
+     * @param repository the repository's directory
+     * @return the tag, or empty when there is none or the tags cannot be
+     *         read
+     */
+    public Optional&lt;String&gt; latestIn(File repository) {
+<span class="fc" id="L100">        return tagsIn(repository).stream()</span>
+<span class="fc" id="L101">                .filter(this::isReleaseTag)</span>
+<span class="fc" id="L102">                .max(Comparator.comparing(this::versionOf,</span>
+                        ReleaseTagStyle::compareVersions));
+    }
+
+    /**
+     * The newest version a repository has released, whichever style its
+     * tag has. For readers that look at a repository other than the one
+     * being built, whose own POM property they do not have.
+     *
+     * @param repository the repository's directory
+     * @return the version without a prefix, or empty when there is none or
+     *         the tags cannot be read
+     */
+    public static Optional&lt;String&gt; latestVersionIn(File repository) {
+<span class="fc" id="L116">        return latestTagIn(repository)</span>
+<span class="fc" id="L117">                .map(tag -&gt; styleOf(tag).orElseThrow().versionOf(tag));</span>
+    }
+
+    /**
+     * The newest release tag of a repository, whichever style it has. When
+     * both styles name the newest version, the {@code v}-prefixed tag is
+     * returned.
+     *
+     * @param repository the repository's directory
+     * @return the tag, or empty when there is none or the tags cannot be
+     *         read
+     */
+    public static Optional&lt;String&gt; latestTagIn(File repository) {
+<span class="fc" id="L130">        String newest = null;</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        for (ReleaseTagStyle style : values()) {</span>
+<span class="fc" id="L132">            String candidate = style.latestIn(repository).orElse(null);</span>
+<span class="fc bfc" id="L133" title="All 6 branches covered.">            if (candidate != null &amp;&amp; (newest == null || compareVersions(</span>
+<span class="fc" id="L134">                    style.versionOf(candidate),</span>
+<span class="fc" id="L135">                    styleOf(newest).orElseThrow().versionOf(newest)) &gt; 0)) {</span>
+<span class="fc" id="L136">                newest = candidate;</span>
+            }
+        }
+<span class="fc" id="L139">        return Optional.ofNullable(newest);</span>
+    }
+
+    /**
+     * Why a release in this style would break the repository's own
+     * convention: most of its release tags have the other style. One stray
+     * tag therefore neither hides the convention nor becomes it.
+     *
+     * @param repository the repository's directory
+     * @return the explanation with its remedy, or empty when the style
+     *         matches, or the repository has no releases to compare with
+     */
+    public Optional&lt;String&gt; conflictIn(File repository) {
+<span class="fc" id="L152">        List&lt;String&gt; tags = tagsIn(repository);</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">        ReleaseTagStyle other = this == BARE ? V_PREFIXED : BARE;</span>
+<span class="fc" id="L154">        long mine = tags.stream().filter(this::isReleaseTag).count();</span>
+<span class="fc" id="L155">        long theirs = tags.stream().filter(other::isReleaseTag).count();</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (theirs &lt;= mine) {</span>
+<span class="fc" id="L157">            return Optional.empty();</span>
+        }
+<span class="fc" id="L159">        return Optional.of(&quot;This release would be tagged like '&quot;</span>
+<span class="fc" id="L160">                + tagFor(&quot;1&quot;) + &quot;' (&quot; + PROPERTY + &quot;=&quot; + name() + &quot;), but &quot;</span>
+                + theirs + &quot; of this repository's &quot; + (mine + theirs)
+<span class="fc" id="L162">                + &quot; release tags are like '&quot; + other.tagFor(&quot;1&quot;)</span>
+<span class="fc" id="L163">                + &quot;'. Set &lt;&quot; + PROPERTY + &quot;&gt;&quot; + other.name() + &quot;&lt;/&quot; + PROPERTY</span>
+                + &quot;&gt; in the root POM's &lt;properties&gt;.&quot;);
+    }
+
+    private static Optional&lt;ReleaseTagStyle&gt; styleOf(String tag) {
+<span class="fc" id="L168">        return Arrays.stream(values())</span>
+<span class="fc" id="L169">                .filter(style -&gt; style.isReleaseTag(tag)).findFirst();</span>
+    }
+
+    private static List&lt;String&gt; tagsIn(File repository) {
+        try {
+<span class="fc" id="L174">            String tags = ReleaseSupport.execCapture(repository,</span>
+                    &quot;git&quot;, &quot;tag&quot;, &quot;-l&quot;);
+<span class="pc bpc" id="L176" title="1 of 2 branches missed.">            return tags == null ? List.of()</span>
+<span class="fc" id="L177">                    : tags.lines().map(String::strip).toList();</span>
+<span class="fc" id="L178">        } catch (MojoException e) {</span>
+<span class="fc" id="L179">            return List.of();</span>
+        }
+    }
+
+    private static int compareVersions(String left, String right) {
+<span class="fc" id="L184">        String[] a = left.split(&quot;\\.&quot;);</span>
+<span class="fc" id="L185">        String[] b = right.split(&quot;\\.&quot;);</span>
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">        for (int i = 0; i &lt; Math.max(a.length, b.length); i++) {</span>
+<span class="pc bpc" id="L187" title="1 of 2 branches missed.">            BigInteger x = i &lt; a.length ? new BigInteger(a[i]) : BigInteger.ZERO;</span>
+<span class="pc bpc" id="L188" title="1 of 2 branches missed.">            BigInteger y = i &lt; b.length ? new BigInteger(b[i]) : BigInteger.ZERO;</span>
+<span class="fc bfc" id="L189" title="All 2 branches covered.">            if (!x.equals(y)) {</span>
+<span class="fc" id="L190">                return x.compareTo(y);</span>
+            }
+        }
+<span class="nc" id="L193">        return 0;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>

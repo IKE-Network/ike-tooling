@@ -1,6 +1,6 @@
 ---
-date_published: 2026-12-12
-date_modified: 2026-12-12
+date_published: 2026-12-23
+date_modified: 2026-12-23
 canonical_url: https://ike.network/ike-tooling/ike-build-report-extension/dependency-info.html
 ---
 
@@ -12,14 +12,14 @@ canonical_url: https://ike.network/ike-tooling/ike-build-report-extension/depend
 <dependency>
   <groupId>network.ike.tooling</groupId>
   <artifactId>ike-build-report-extension</artifactId>
-  <version>288</version>
+  <version>289</version>
 </dependency>
 ```
 
 ## [Apache Ivy](#apache-ivy)
 
 ```
-<dependency org="network.ike.tooling" name="ike-build-report-extension" rev="288">
+<dependency org="network.ike.tooling" name="ike-build-report-extension" rev="289">
   <artifact name="ike-build-report-extension" type="jar" />
 </dependency>
 ```
@@ -28,24 +28,24 @@ canonical_url: https://ike.network/ike-tooling/ike-build-report-extension/depend
 
 ```
 @Grapes(
-@Grab(group='network.ike.tooling', module='ike-build-report-extension', version='288')
+@Grab(group='network.ike.tooling', module='ike-build-report-extension', version='289')
 )
 ```
 
 ## [Gradle/Grails](#gradle-grails)
 
 ```
-implementation 'network.ike.tooling:ike-build-report-extension:288'
+implementation 'network.ike.tooling:ike-build-report-extension:289'
 ```
 
 ## [Scala SBT](#scala-sbt)
 
 ```
-libraryDependencies += "network.ike.tooling" % "ike-build-report-extension" % "288"
+libraryDependencies += "network.ike.tooling" % "ike-build-report-extension" % "289"
 ```
 
 ## [Leiningen](#leiningen)
 
 ```
-[network.ike.tooling/ike-build-report-extension "288"]
+[network.ike.tooling/ike-build-report-extension "289"]
 ```

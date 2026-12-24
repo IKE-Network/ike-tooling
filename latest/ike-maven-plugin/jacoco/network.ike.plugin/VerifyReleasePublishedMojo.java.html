@@ -104,6 +104,11 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
     @Parameter(property = &quot;skipGithubRelease&quot;, defaultValue = &quot;false&quot;)
     boolean skipGithubRelease;
 
+    /** How the project names its release tags; see {@link ReleaseTagStyle}. */
+<span class="fc" id="L108">    @Parameter(property = ReleaseTagStyle.PROPERTY,</span>
+            defaultValue = &quot;V_PREFIXED&quot;)
+    ReleaseTagStyle tagStyle = ReleaseTagStyle.V_PREFIXED;
+
     /**
      * Skip the gh-pages tree walk. The walk asks the GitHub API for
      * the project's published {@code gh-pages} tree, enumerates every
@@ -169,38 +174,38 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
     int timeoutSeconds;
 
     /** Creates this goal instance. */
-<span class="fc" id="L172">    public VerifyReleasePublishedMojo() {}</span>
+<span class="fc" id="L177">    public VerifyReleasePublishedMojo() {}</span>
 
     @Override
     public void execute() throws MojoException {
-<span class="nc" id="L176">        resolveDefaults();</span>
+<span class="nc" id="L181">        resolveDefaults();</span>
 
-<span class="nc" id="L178">        getLog().info(&quot;&quot;);</span>
-<span class="nc" id="L179">        getLog().info(&quot;Verifying release &quot; + projectId + &quot; &quot; + version);</span>
-<span class="nc" id="L180">        getLog().info(&quot;&quot;);</span>
+<span class="nc" id="L183">        getLog().info(&quot;&quot;);</span>
+<span class="nc" id="L184">        getLog().info(&quot;Verifying release &quot; + projectId + &quot; &quot; + version);</span>
+<span class="nc" id="L185">        getLog().info(&quot;&quot;);</span>
 
-<span class="nc" id="L182">        List&lt;CheckResult&gt; results = runChecks();</span>
+<span class="nc" id="L187">        List&lt;CheckResult&gt; results = runChecks();</span>
 
-<span class="nc" id="L184">        getLog().info(&quot;  &quot; + padRight(&quot;Target&quot;, 32)</span>
-<span class="nc" id="L185">                + padRight(&quot;Result&quot;, 10) + &quot;URL&quot;);</span>
-<span class="nc" id="L186">        getLog().info(&quot;  &quot; + &quot;─&quot;.repeat(32 + 10 + 40));</span>
-<span class="nc" id="L187">        int failures = 0;</span>
-<span class="nc bnc" id="L188" title="All 2 branches missed.">        for (CheckResult r : results) {</span>
-<span class="nc bnc" id="L189" title="All 4 branches missed.">            String marker = r.ok ? &quot;✓ ok&quot; : (r.skipped ? &quot;— skip&quot; : &quot;✗ FAIL&quot;);</span>
-<span class="nc" id="L190">            getLog().info(&quot;  &quot; + padRight(r.target, 32)</span>
-<span class="nc" id="L191">                    + padRight(marker, 10) + r.url);</span>
-<span class="nc bnc" id="L192" title="All 4 branches missed.">            if (!r.ok &amp;&amp; !r.skipped) failures++;</span>
-<span class="nc" id="L193">        }</span>
-<span class="nc" id="L194">        getLog().info(&quot;&quot;);</span>
+<span class="nc" id="L189">        getLog().info(&quot;  &quot; + padRight(&quot;Target&quot;, 32)</span>
+<span class="nc" id="L190">                + padRight(&quot;Result&quot;, 10) + &quot;URL&quot;);</span>
+<span class="nc" id="L191">        getLog().info(&quot;  &quot; + &quot;─&quot;.repeat(32 + 10 + 40));</span>
+<span class="nc" id="L192">        int failures = 0;</span>
+<span class="nc bnc" id="L193" title="All 2 branches missed.">        for (CheckResult r : results) {</span>
+<span class="nc bnc" id="L194" title="All 4 branches missed.">            String marker = r.ok ? &quot;✓ ok&quot; : (r.skipped ? &quot;— skip&quot; : &quot;✗ FAIL&quot;);</span>
+<span class="nc" id="L195">            getLog().info(&quot;  &quot; + padRight(r.target, 32)</span>
+<span class="nc" id="L196">                    + padRight(marker, 10) + r.url);</span>
+<span class="nc bnc" id="L197" title="All 4 branches missed.">            if (!r.ok &amp;&amp; !r.skipped) failures++;</span>
+<span class="nc" id="L198">        }</span>
+<span class="nc" id="L199">        getLog().info(&quot;&quot;);</span>
 
-<span class="nc bnc" id="L196" title="All 2 branches missed.">        if (failures == 0) {</span>
-<span class="nc" id="L197">            getLog().info(&quot;All checks passed.&quot;);</span>
+<span class="nc bnc" id="L201" title="All 2 branches missed.">        if (failures == 0) {</span>
+<span class="nc" id="L202">            getLog().info(&quot;All checks passed.&quot;);</span>
         } else {
-<span class="nc" id="L199">            throw new MojoException(failures</span>
+<span class="nc" id="L204">            throw new MojoException(failures</span>
                     + &quot; release verification check(s) failed. &quot;
                     + &quot;See output above for details. ike-issues#374.&quot;);
         }
-<span class="nc" id="L203">    }</span>
+<span class="nc" id="L208">    }</span>
 
     /**
      * Fill in unset parameters from {@link #pomFile}. Called once at
@@ -210,24 +215,24 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      *                       parameters are not explicitly set
      */
     void resolveDefaults() throws MojoException {
-<span class="pc bpc" id="L213" title="1 of 4 branches missed.">        if (projectId == null || projectId.isBlank()) {</span>
-<span class="fc" id="L214">            projectId = readPomField(pomFile, &quot;artifactId&quot;);</span>
+<span class="pc bpc" id="L218" title="1 of 4 branches missed.">        if (projectId == null || projectId.isBlank()) {</span>
+<span class="fc" id="L219">            projectId = readPomField(pomFile, &quot;artifactId&quot;);</span>
         }
-<span class="pc bpc" id="L216" title="1 of 4 branches missed.">        if (version == null || version.isBlank()) {</span>
-<span class="fc" id="L217">            String pomVersion = readPomField(pomFile, &quot;version&quot;);</span>
-<span class="pc bpc" id="L218" title="1 of 2 branches missed.">            if (pomVersion != null) {</span>
-<span class="fc" id="L219">                version = pomVersion.replaceFirst(&quot;-SNAPSHOT$&quot;, &quot;&quot;);</span>
+<span class="pc bpc" id="L221" title="1 of 4 branches missed.">        if (version == null || version.isBlank()) {</span>
+<span class="fc" id="L222">            String pomVersion = readPomField(pomFile, &quot;version&quot;);</span>
+<span class="pc bpc" id="L223" title="1 of 2 branches missed.">            if (pomVersion != null) {</span>
+<span class="fc" id="L224">                version = pomVersion.replaceFirst(&quot;-SNAPSHOT$&quot;, &quot;&quot;);</span>
             }
         }
-<span class="pc bpc" id="L222" title="2 of 4 branches missed.">        if (projectId == null || projectId.isBlank()) {</span>
-<span class="nc" id="L223">            throw new MojoException(</span>
+<span class="pc bpc" id="L227" title="2 of 4 branches missed.">        if (projectId == null || projectId.isBlank()) {</span>
+<span class="nc" id="L228">            throw new MojoException(</span>
                     &quot;Could not determine projectId. Pass -DprojectId=&lt;id&gt;.&quot;);
         }
-<span class="pc bpc" id="L226" title="2 of 4 branches missed.">        if (version == null || version.isBlank()) {</span>
-<span class="nc" id="L227">            throw new MojoException(</span>
+<span class="pc bpc" id="L231" title="2 of 4 branches missed.">        if (version == null || version.isBlank()) {</span>
+<span class="nc" id="L232">            throw new MojoException(</span>
                     &quot;Could not determine version. Pass -Dversion=&lt;N&gt;.&quot;);
         }
-<span class="fc" id="L230">    }</span>
+<span class="fc" id="L235">    }</span>
 
     /**
      * Run all six verification checks. Returns one result per check in
@@ -236,50 +241,50 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * {@code skipped=true} so the table is complete.
      */
     List&lt;CheckResult&gt; runChecks() {
-<span class="nc" id="L239">        List&lt;CheckResult&gt; results = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L244">        List&lt;CheckResult&gt; results = new ArrayList&lt;&gt;();</span>
 
         // Site: current at root
-<span class="nc" id="L242">        results.add(httpCheck(&quot;Site (current)&quot;,</span>
+<span class="nc" id="L247">        results.add(httpCheck(&quot;Site (current)&quot;,</span>
                 siteBase + projectId + &quot;/&quot;));
         // Site: versioned
-<span class="nc" id="L245">        results.add(httpCheck(&quot;Site (version &quot; + version + &quot;)&quot;,</span>
+<span class="nc" id="L250">        results.add(httpCheck(&quot;Site (version &quot; + version + &quot;)&quot;,</span>
                 siteBase + projectId + &quot;/&quot; + version + &quot;/&quot;));
         // Site: latest alias
-<span class="nc" id="L248">        results.add(httpCheck(&quot;Site (latest)&quot;,</span>
+<span class="nc" id="L253">        results.add(httpCheck(&quot;Site (latest)&quot;,</span>
                 siteBase + projectId + &quot;/latest/&quot;));
 
         // Org-site landing
-<span class="nc bnc" id="L252" title="All 2 branches missed.">        if (skipOrgSite) {</span>
-<span class="nc" id="L253">            results.add(CheckResult.skipped(&quot;Org-site landing&quot;, siteBase));</span>
+<span class="nc bnc" id="L257" title="All 2 branches missed.">        if (skipOrgSite) {</span>
+<span class="nc" id="L258">            results.add(CheckResult.skipped(&quot;Org-site landing&quot;, siteBase));</span>
         } else {
-<span class="nc" id="L255">            results.add(httpCheck(&quot;Org-site landing&quot;, siteBase));</span>
+<span class="nc" id="L260">            results.add(httpCheck(&quot;Org-site landing&quot;, siteBase));</span>
         }
 
         // Nexus artifact
-<span class="nc" id="L259">        String groupPath = readPomGroupPath(pomFile);</span>
+<span class="nc" id="L264">        String groupPath = readPomGroupPath(pomFile);</span>
         String nexusUrl;
-<span class="nc bnc" id="L261" title="All 2 branches missed.">        if (groupPath == null) {</span>
-<span class="nc" id="L262">            nexusUrl = nexusBase;</span>
-<span class="nc" id="L263">            results.add(CheckResult.fail(&quot;Nexus artifact&quot;,</span>
+<span class="nc bnc" id="L266" title="All 2 branches missed.">        if (groupPath == null) {</span>
+<span class="nc" id="L267">            nexusUrl = nexusBase;</span>
+<span class="nc" id="L268">            results.add(CheckResult.fail(&quot;Nexus artifact&quot;,</span>
                     nexusUrl,
                     &quot;Could not read groupId from pom.xml — pass &quot;
                             + &quot;-DnexusBase=&lt;full URL to artifact dir&gt;.&quot;));
         } else {
-<span class="nc" id="L268">            nexusUrl = nexusBase + groupPath + &quot;/&quot; + projectId</span>
+<span class="nc" id="L273">            nexusUrl = nexusBase + groupPath + &quot;/&quot; + projectId</span>
                     + &quot;/&quot; + version + &quot;/&quot; + projectId + &quot;-&quot;
                     + version + &quot;.pom&quot;;
-<span class="nc" id="L271">            results.add(httpCheck(&quot;Nexus artifact&quot;, nexusUrl));</span>
+<span class="nc" id="L276">            results.add(httpCheck(&quot;Nexus artifact&quot;, nexusUrl));</span>
         }
 
         // GitHub release
-<span class="nc bnc" id="L275" title="All 2 branches missed.">        if (skipGithubRelease) {</span>
-<span class="nc" id="L276">            results.add(CheckResult.skipped(&quot;GitHub release v&quot; + version,</span>
+<span class="nc bnc" id="L280" title="All 2 branches missed.">        if (skipGithubRelease) {</span>
+<span class="nc" id="L281">            results.add(CheckResult.skipped(&quot;GitHub release &quot; + tagStyle.tagFor(version),</span>
                     &quot;(skipped)&quot;));
         } else {
-<span class="nc" id="L279">            String ghUrl = &quot;https://api.github.com/repos/&quot;</span>
+<span class="nc" id="L284">            String ghUrl = &quot;https://api.github.com/repos/&quot;</span>
                     + githubOrg + &quot;/&quot; + projectId
-                    + &quot;/releases/tags/v&quot; + version;
-<span class="nc" id="L282">            results.add(httpCheck(&quot;GitHub release v&quot; + version, ghUrl));</span>
+<span class="nc" id="L286">                    + &quot;/releases/tags/&quot; + tagStyle.tagFor(version);</span>
+<span class="nc" id="L287">            results.add(httpCheck(&quot;GitHub release &quot; + tagStyle.tagFor(version), ghUrl));</span>
         }
 
         // Subproject topology checks — cross-reference the reactor's
@@ -288,24 +293,24 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
         // URL is reachable. Catches missing-from-tree paths that the
         // gh-pages tree walk can't see (it only HEAD-checks paths
         // already in the tree). ike-issues#382.
-<span class="nc bnc" id="L291" title="All 2 branches missed.">        if (skipSubprojectTopology) {</span>
-<span class="nc" id="L292">            results.add(CheckResult.skipped(&quot;Subproject topology&quot;,</span>
+<span class="nc bnc" id="L296" title="All 2 branches missed.">        if (skipSubprojectTopology) {</span>
+<span class="nc" id="L297">            results.add(CheckResult.skipped(&quot;Subproject topology&quot;,</span>
                     &quot;(skipped)&quot;));
         } else {
-<span class="nc" id="L295">            results.addAll(runSubprojectChecks());</span>
+<span class="nc" id="L300">            results.addAll(runSubprojectChecks());</span>
         }
 
         // gh-pages tree walk — verify every published index.html is
         // actually reachable. Catches submodule-publish gaps and
         // depth-mismatch bugs that the fixed checks above miss.
-<span class="nc bnc" id="L301" title="All 2 branches missed.">        if (skipGhPagesTreeWalk) {</span>
-<span class="nc" id="L302">            results.add(CheckResult.skipped(&quot;gh-pages tree walk&quot;,</span>
+<span class="nc bnc" id="L306" title="All 2 branches missed.">        if (skipGhPagesTreeWalk) {</span>
+<span class="nc" id="L307">            results.add(CheckResult.skipped(&quot;gh-pages tree walk&quot;,</span>
                     &quot;(skipped)&quot;));
         } else {
-<span class="nc" id="L305">            results.addAll(runGhPagesTreeChecks());</span>
+<span class="nc" id="L310">            results.addAll(runGhPagesTreeChecks());</span>
         }
 
-<span class="nc" id="L308">        return results;</span>
+<span class="nc" id="L313">        return results;</span>
     }
 
     /**
@@ -330,14 +335,14 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * &lt;p&gt;ike-issues#382.
      */
     List&lt;CheckResult&gt; runSubprojectChecks() {
-<span class="nc" id="L333">        List&lt;String&gt; subs = readPomSubprojects(pomFile);</span>
-<span class="nc" id="L334">        List&lt;String&gt; skipExplicit = parseSkipPatterns(subprojectTopologySkip);</span>
-<span class="nc" id="L335">        String reactorUrlPrefix = siteBase + projectId + &quot;/&quot;;</span>
-<span class="nc" id="L336">        List&lt;String&gt; reactorSubs = new ArrayList&lt;&gt;();</span>
-<span class="nc" id="L337">        List&lt;String&gt; independentSubs = new ArrayList&lt;&gt;();</span>
-<span class="nc bnc" id="L338" title="All 2 branches missed.">        File pomDir = pomFile == null ? null : pomFile.getParentFile();</span>
-<span class="nc bnc" id="L339" title="All 2 branches missed.">        for (String sub : subs) {</span>
-<span class="nc bnc" id="L340" title="All 2 branches missed.">            if (skipExplicit.contains(sub)) continue;</span>
+<span class="nc" id="L338">        List&lt;String&gt; subs = readPomSubprojects(pomFile);</span>
+<span class="nc" id="L339">        List&lt;String&gt; skipExplicit = parseSkipPatterns(subprojectTopologySkip);</span>
+<span class="nc" id="L340">        String reactorUrlPrefix = siteBase + projectId + &quot;/&quot;;</span>
+<span class="nc" id="L341">        List&lt;String&gt; reactorSubs = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L342">        List&lt;String&gt; independentSubs = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L343" title="All 2 branches missed.">        File pomDir = pomFile == null ? null : pomFile.getParentFile();</span>
+<span class="nc bnc" id="L344" title="All 2 branches missed.">        for (String sub : subs) {</span>
+<span class="nc bnc" id="L345" title="All 2 branches missed.">            if (skipExplicit.contains(sub)) continue;</span>
             // Read the submodule's declared &lt;site&gt;&lt;url&gt; to decide
             // whether it publishes UNDER the reactor's gh-pages
             // (aggregator-pom case: ike-platform/ike-parent) or as
@@ -345,11 +350,11 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
             // workspace-reactor-example/doc-example, where doc-example has
             // its own repo and gh-pages branch under
             // https://ike.network/doc-example/).
-<span class="nc" id="L348">            String subSiteUrl = null;</span>
-<span class="nc bnc" id="L349" title="All 2 branches missed.">            if (pomDir != null) {</span>
-<span class="nc" id="L350">                File subPom = new File(new File(pomDir, sub), &quot;pom.xml&quot;);</span>
-<span class="nc bnc" id="L351" title="All 2 branches missed.">                if (subPom.isFile()) {</span>
-<span class="nc" id="L352">                    subSiteUrl = readPomSiteUrlInterpolated(subPom, sub);</span>
+<span class="nc" id="L353">            String subSiteUrl = null;</span>
+<span class="nc bnc" id="L354" title="All 2 branches missed.">            if (pomDir != null) {</span>
+<span class="nc" id="L355">                File subPom = new File(new File(pomDir, sub), &quot;pom.xml&quot;);</span>
+<span class="nc bnc" id="L356" title="All 2 branches missed.">                if (subPom.isFile()) {</span>
+<span class="nc" id="L357">                    subSiteUrl = readPomSiteUrlInterpolated(subPom, sub);</span>
                 }
             }
             // Three cases:
@@ -363,30 +368,30 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
             //  (3) Submodule declares NO &lt;site&gt;, inherits from parent
             //      with default append-path=true → effectively
             //      under reactor's prefix (ike-bom in ike-platform).
-<span class="nc bnc" id="L366" title="All 2 branches missed.">            if (subSiteUrl == null</span>
-<span class="nc bnc" id="L367" title="All 2 branches missed.">                    || subSiteUrl.startsWith(reactorUrlPrefix)) {</span>
-<span class="nc" id="L368">                reactorSubs.add(sub);</span>
+<span class="nc bnc" id="L371" title="All 2 branches missed.">            if (subSiteUrl == null</span>
+<span class="nc bnc" id="L372" title="All 2 branches missed.">                    || subSiteUrl.startsWith(reactorUrlPrefix)) {</span>
+<span class="nc" id="L373">                reactorSubs.add(sub);</span>
             } else {
-<span class="nc" id="L370">                independentSubs.add(sub);</span>
+<span class="nc" id="L375">                independentSubs.add(sub);</span>
             }
-<span class="nc" id="L372">        }</span>
-<span class="nc" id="L373">        List&lt;CheckResult&gt; results = new ArrayList&lt;&gt;();</span>
-<span class="nc" id="L374">        String header = reactorSubs.size() + &quot; in-reactor&quot;</span>
-<span class="nc bnc" id="L375" title="All 2 branches missed.">                + (independentSubs.isEmpty()</span>
-<span class="nc" id="L376">                        ? &quot;&quot;</span>
-<span class="nc" id="L377">                        : &quot;, &quot; + independentSubs.size()</span>
-<span class="nc" id="L378">                                + &quot; independent-skip&quot;)</span>
+<span class="nc" id="L377">        }</span>
+<span class="nc" id="L378">        List&lt;CheckResult&gt; results = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L379">        String header = reactorSubs.size() + &quot; in-reactor&quot;</span>
+<span class="nc bnc" id="L380" title="All 2 branches missed.">                + (independentSubs.isEmpty()</span>
+<span class="nc" id="L381">                        ? &quot;&quot;</span>
+<span class="nc" id="L382">                        : &quot;, &quot; + independentSubs.size()</span>
+<span class="nc" id="L383">                                + &quot; independent-skip&quot;)</span>
                 + &quot; × 3 URL(s)&quot;;
-<span class="nc" id="L380">        results.add(CheckResult.ok(&quot;Subproject topology&quot;, header));</span>
-<span class="nc bnc" id="L381" title="All 2 branches missed.">        for (String sub : reactorSubs) {</span>
-<span class="nc" id="L382">            results.add(httpCheck(&quot;  &quot; + sub + &quot;/&quot;,</span>
+<span class="nc" id="L385">        results.add(CheckResult.ok(&quot;Subproject topology&quot;, header));</span>
+<span class="nc bnc" id="L386" title="All 2 branches missed.">        for (String sub : reactorSubs) {</span>
+<span class="nc" id="L387">            results.add(httpCheck(&quot;  &quot; + sub + &quot;/&quot;,</span>
                     reactorUrlPrefix + sub + &quot;/&quot;));
-<span class="nc" id="L384">            results.add(httpCheck(&quot;  &quot; + version + &quot;/&quot; + sub + &quot;/&quot;,</span>
+<span class="nc" id="L389">            results.add(httpCheck(&quot;  &quot; + version + &quot;/&quot; + sub + &quot;/&quot;,</span>
                     reactorUrlPrefix + version + &quot;/&quot; + sub + &quot;/&quot;));
-<span class="nc" id="L386">            results.add(httpCheck(&quot;  latest/&quot; + sub + &quot;/&quot;,</span>
+<span class="nc" id="L391">            results.add(httpCheck(&quot;  latest/&quot; + sub + &quot;/&quot;,</span>
                     reactorUrlPrefix + &quot;latest/&quot; + sub + &quot;/&quot;));
-<span class="nc" id="L388">        }</span>
-<span class="nc" id="L389">        return results;</span>
+<span class="nc" id="L393">        }</span>
+<span class="nc" id="L394">        return results;</span>
     }
 
     /**
@@ -404,35 +409,35 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
     String readPomSiteUrlInterpolated(File subPom, String dirName) {
         String content;
         try {
-<span class="nc" id="L407">            content = Files.readString(subPom.toPath(),</span>
+<span class="nc" id="L412">            content = Files.readString(subPom.toPath(),</span>
                     StandardCharsets.UTF_8);
-<span class="nc" id="L409">        } catch (IOException e) {</span>
-<span class="nc" id="L410">            return null;</span>
-<span class="nc" id="L411">        }</span>
-<span class="nc" id="L412">        int distOpen = content.indexOf(&quot;&lt;distributionManagement&gt;&quot;);</span>
-<span class="nc bnc" id="L413" title="All 2 branches missed.">        if (distOpen &lt; 0) return null;</span>
-<span class="nc" id="L414">        int distClose = content.indexOf(&quot;&lt;/distributionManagement&gt;&quot;,</span>
+<span class="nc" id="L414">        } catch (IOException e) {</span>
+<span class="nc" id="L415">            return null;</span>
+<span class="nc" id="L416">        }</span>
+<span class="nc" id="L417">        int distOpen = content.indexOf(&quot;&lt;distributionManagement&gt;&quot;);</span>
+<span class="nc bnc" id="L418" title="All 2 branches missed.">        if (distOpen &lt; 0) return null;</span>
+<span class="nc" id="L419">        int distClose = content.indexOf(&quot;&lt;/distributionManagement&gt;&quot;,</span>
                 distOpen);
-<span class="nc bnc" id="L416" title="All 2 branches missed.">        if (distClose &lt; 0) return null;</span>
-<span class="nc" id="L417">        String distBlock = content.substring(distOpen, distClose);</span>
-<span class="nc" id="L418">        int siteOpen = distBlock.indexOf(&quot;&lt;site&quot;);</span>
-<span class="nc bnc" id="L419" title="All 2 branches missed.">        if (siteOpen &lt; 0) return null;</span>
-<span class="nc" id="L420">        int siteClose = distBlock.indexOf(&quot;&lt;/site&gt;&quot;, siteOpen);</span>
-<span class="nc bnc" id="L421" title="All 2 branches missed.">        if (siteClose &lt; 0) return null;</span>
-<span class="nc" id="L422">        String siteBlock = distBlock.substring(siteOpen, siteClose);</span>
-<span class="nc" id="L423">        int urlOpen = siteBlock.indexOf(&quot;&lt;url&gt;&quot;);</span>
-<span class="nc bnc" id="L424" title="All 2 branches missed.">        if (urlOpen &lt; 0) return null;</span>
-<span class="nc" id="L425">        int urlClose = siteBlock.indexOf(&quot;&lt;/url&gt;&quot;, urlOpen);</span>
-<span class="nc bnc" id="L426" title="All 2 branches missed.">        if (urlClose &lt; 0) return null;</span>
-<span class="nc" id="L427">        String raw = siteBlock.substring(urlOpen + &quot;&lt;url&gt;&quot;.length(),</span>
-<span class="nc" id="L428">                urlClose).trim();</span>
-<span class="nc" id="L429">        String artifactId = readPomField(subPom, &quot;artifactId&quot;);</span>
-<span class="nc bnc" id="L430" title="All 4 branches missed.">        if (artifactId == null || artifactId.isBlank()) {</span>
-<span class="nc" id="L431">            artifactId = dirName;</span>
+<span class="nc bnc" id="L421" title="All 2 branches missed.">        if (distClose &lt; 0) return null;</span>
+<span class="nc" id="L422">        String distBlock = content.substring(distOpen, distClose);</span>
+<span class="nc" id="L423">        int siteOpen = distBlock.indexOf(&quot;&lt;site&quot;);</span>
+<span class="nc bnc" id="L424" title="All 2 branches missed.">        if (siteOpen &lt; 0) return null;</span>
+<span class="nc" id="L425">        int siteClose = distBlock.indexOf(&quot;&lt;/site&gt;&quot;, siteOpen);</span>
+<span class="nc bnc" id="L426" title="All 2 branches missed.">        if (siteClose &lt; 0) return null;</span>
+<span class="nc" id="L427">        String siteBlock = distBlock.substring(siteOpen, siteClose);</span>
+<span class="nc" id="L428">        int urlOpen = siteBlock.indexOf(&quot;&lt;url&gt;&quot;);</span>
+<span class="nc bnc" id="L429" title="All 2 branches missed.">        if (urlOpen &lt; 0) return null;</span>
+<span class="nc" id="L430">        int urlClose = siteBlock.indexOf(&quot;&lt;/url&gt;&quot;, urlOpen);</span>
+<span class="nc bnc" id="L431" title="All 2 branches missed.">        if (urlClose &lt; 0) return null;</span>
+<span class="nc" id="L432">        String raw = siteBlock.substring(urlOpen + &quot;&lt;url&gt;&quot;.length(),</span>
+<span class="nc" id="L433">                urlClose).trim();</span>
+<span class="nc" id="L434">        String artifactId = readPomField(subPom, &quot;artifactId&quot;);</span>
+<span class="nc bnc" id="L435" title="All 4 branches missed.">        if (artifactId == null || artifactId.isBlank()) {</span>
+<span class="nc" id="L436">            artifactId = dirName;</span>
         }
-<span class="nc" id="L433">        return raw</span>
-<span class="nc" id="L434">                .replace(&quot;${project.artifactId}&quot;, artifactId)</span>
-<span class="nc" id="L435">                .replace(&quot;${project.version}&quot;, version);</span>
+<span class="nc" id="L438">        return raw</span>
+<span class="nc" id="L439">                .replace(&quot;${project.artifactId}&quot;, artifactId)</span>
+<span class="nc" id="L440">                .replace(&quot;${project.version}&quot;, version);</span>
     }
 
     /**
@@ -447,65 +452,65 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * the gh-pages path so failures point at the specific file.
      */
     List&lt;CheckResult&gt; runGhPagesTreeChecks() {
-<span class="nc" id="L450">        String apiUrl = &quot;https://api.github.com/repos/&quot;</span>
+<span class="nc" id="L455">        String apiUrl = &quot;https://api.github.com/repos/&quot;</span>
                 + githubOrg + &quot;/&quot; + projectId
                 + &quot;/git/trees/gh-pages?recursive=true&quot;;
         String body;
         try {
-<span class="nc" id="L455">            HttpClient client = HttpClient.newBuilder()</span>
-<span class="nc" id="L456">                    .connectTimeout(Duration.ofSeconds(timeoutSeconds))</span>
-<span class="nc" id="L457">                    .followRedirects(HttpClient.Redirect.NORMAL)</span>
-<span class="nc" id="L458">                    .build();</span>
-<span class="nc" id="L459">            HttpRequest req = HttpRequest.newBuilder()</span>
-<span class="nc" id="L460">                    .uri(URI.create(apiUrl))</span>
-<span class="nc" id="L461">                    .timeout(Duration.ofSeconds(timeoutSeconds))</span>
-<span class="nc" id="L462">                    .header(&quot;Accept&quot;, &quot;application/vnd.github+json&quot;)</span>
-<span class="nc" id="L463">                    .GET()</span>
-<span class="nc" id="L464">                    .build();</span>
-<span class="nc" id="L465">            HttpResponse&lt;String&gt; resp = client.send(req,</span>
-<span class="nc" id="L466">                    HttpResponse.BodyHandlers.ofString());</span>
-<span class="nc bnc" id="L467" title="All 2 branches missed.">            if (resp.statusCode() != 200) {</span>
-<span class="nc" id="L468">                return List.of(CheckResult.fail(&quot;gh-pages tree walk&quot;,</span>
-<span class="nc" id="L469">                        apiUrl, &quot;GitHub API HTTP &quot; + resp.statusCode()));</span>
+<span class="nc" id="L460">            HttpClient client = HttpClient.newBuilder()</span>
+<span class="nc" id="L461">                    .connectTimeout(Duration.ofSeconds(timeoutSeconds))</span>
+<span class="nc" id="L462">                    .followRedirects(HttpClient.Redirect.NORMAL)</span>
+<span class="nc" id="L463">                    .build();</span>
+<span class="nc" id="L464">            HttpRequest req = HttpRequest.newBuilder()</span>
+<span class="nc" id="L465">                    .uri(URI.create(apiUrl))</span>
+<span class="nc" id="L466">                    .timeout(Duration.ofSeconds(timeoutSeconds))</span>
+<span class="nc" id="L467">                    .header(&quot;Accept&quot;, &quot;application/vnd.github+json&quot;)</span>
+<span class="nc" id="L468">                    .GET()</span>
+<span class="nc" id="L469">                    .build();</span>
+<span class="nc" id="L470">            HttpResponse&lt;String&gt; resp = client.send(req,</span>
+<span class="nc" id="L471">                    HttpResponse.BodyHandlers.ofString());</span>
+<span class="nc bnc" id="L472" title="All 2 branches missed.">            if (resp.statusCode() != 200) {</span>
+<span class="nc" id="L473">                return List.of(CheckResult.fail(&quot;gh-pages tree walk&quot;,</span>
+<span class="nc" id="L474">                        apiUrl, &quot;GitHub API HTTP &quot; + resp.statusCode()));</span>
             }
-<span class="nc" id="L471">            body = resp.body();</span>
-<span class="nc" id="L472">        } catch (Exception e) {</span>
-<span class="nc" id="L473">            return List.of(CheckResult.fail(&quot;gh-pages tree walk&quot;,</span>
+<span class="nc" id="L476">            body = resp.body();</span>
+<span class="nc" id="L477">        } catch (Exception e) {</span>
+<span class="nc" id="L478">            return List.of(CheckResult.fail(&quot;gh-pages tree walk&quot;,</span>
                     apiUrl,
-<span class="nc" id="L475">                    e.getClass().getSimpleName()</span>
-<span class="nc bnc" id="L476" title="All 2 branches missed.">                            + (e.getMessage() != null</span>
-<span class="nc" id="L477">                                    ? &quot;: &quot; + e.getMessage() : &quot;&quot;)));</span>
-<span class="nc" id="L478">        }</span>
+<span class="nc" id="L480">                    e.getClass().getSimpleName()</span>
+<span class="nc bnc" id="L481" title="All 2 branches missed.">                            + (e.getMessage() != null</span>
+<span class="nc" id="L482">                                    ? &quot;: &quot; + e.getMessage() : &quot;&quot;)));</span>
+<span class="nc" id="L483">        }</span>
 
-<span class="nc" id="L480">        List&lt;String&gt; skipPrefixes = parseSkipPatterns(ghPagesTreeSkip);</span>
-<span class="nc" id="L481">        List&lt;String&gt; indexHtmlPaths = extractIndexHtmlPaths(body);</span>
-<span class="nc" id="L482">        List&lt;String&gt; urlsToCheck = new ArrayList&lt;&gt;();</span>
-<span class="nc bnc" id="L483" title="All 2 branches missed.">        for (String path : indexHtmlPaths) {</span>
-<span class="nc" id="L484">            String containingDir = path.substring(0,</span>
-<span class="nc" id="L485">                    path.length() - &quot;index.html&quot;.length());</span>
+<span class="nc" id="L485">        List&lt;String&gt; skipPrefixes = parseSkipPatterns(ghPagesTreeSkip);</span>
+<span class="nc" id="L486">        List&lt;String&gt; indexHtmlPaths = extractIndexHtmlPaths(body);</span>
+<span class="nc" id="L487">        List&lt;String&gt; urlsToCheck = new ArrayList&lt;&gt;();</span>
+<span class="nc bnc" id="L488" title="All 2 branches missed.">        for (String path : indexHtmlPaths) {</span>
+<span class="nc" id="L489">            String containingDir = path.substring(0,</span>
+<span class="nc" id="L490">                    path.length() - &quot;index.html&quot;.length());</span>
             // Strip trailing slash for prefix matching
-<span class="nc bnc" id="L487" title="All 2 branches missed.">            String normalized = containingDir.endsWith(&quot;/&quot;)</span>
-<span class="nc" id="L488">                    ? containingDir.substring(0, containingDir.length() - 1)</span>
-<span class="nc" id="L489">                    : containingDir;</span>
-<span class="nc bnc" id="L490" title="All 2 branches missed.">            if (shouldSkipPath(normalized, version, skipPrefixes)) continue;</span>
-<span class="nc" id="L491">            String url = siteBase + projectId + &quot;/&quot; + containingDir;</span>
-<span class="nc" id="L492">            urlsToCheck.add(url);</span>
-<span class="nc" id="L493">        }</span>
+<span class="nc bnc" id="L492" title="All 2 branches missed.">            String normalized = containingDir.endsWith(&quot;/&quot;)</span>
+<span class="nc" id="L493">                    ? containingDir.substring(0, containingDir.length() - 1)</span>
+<span class="nc" id="L494">                    : containingDir;</span>
+<span class="nc bnc" id="L495" title="All 2 branches missed.">            if (shouldSkipPath(normalized, version, skipPrefixes)) continue;</span>
+<span class="nc" id="L496">            String url = siteBase + projectId + &quot;/&quot; + containingDir;</span>
+<span class="nc" id="L497">            urlsToCheck.add(url);</span>
+<span class="nc" id="L498">        }</span>
 
-<span class="nc" id="L495">        List&lt;CheckResult&gt; walkResults = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L500">        List&lt;CheckResult&gt; walkResults = new ArrayList&lt;&gt;();</span>
         // Summary first so the table has a marker even when 0 paths
         // were eligible (e.g. fresh repo with no index.html outside
         // the skipped trees).
-<span class="nc" id="L499">        walkResults.add(CheckResult.ok(&quot;gh-pages tree walk&quot;,</span>
-<span class="nc" id="L500">                urlsToCheck.size() + &quot; path(s) to check&quot;));</span>
-<span class="nc bnc" id="L501" title="All 2 branches missed.">        for (String url : urlsToCheck) {</span>
+<span class="nc" id="L504">        walkResults.add(CheckResult.ok(&quot;gh-pages tree walk&quot;,</span>
+<span class="nc" id="L505">                urlsToCheck.size() + &quot; path(s) to check&quot;));</span>
+<span class="nc bnc" id="L506" title="All 2 branches missed.">        for (String url : urlsToCheck) {</span>
             // Use short path-derived label for clarity in the table.
-<span class="nc" id="L503">            String relPath = url.substring(siteBase.length()</span>
-<span class="nc" id="L504">                    + projectId.length() + 1);</span>
-<span class="nc bnc" id="L505" title="All 2 branches missed.">            if (relPath.isEmpty()) relPath = &quot;/&quot;;</span>
-<span class="nc" id="L506">            walkResults.add(httpCheck(&quot;  &quot; + relPath, url));</span>
-<span class="nc" id="L507">        }</span>
-<span class="nc" id="L508">        return walkResults;</span>
+<span class="nc" id="L508">            String relPath = url.substring(siteBase.length()</span>
+<span class="nc" id="L509">                    + projectId.length() + 1);</span>
+<span class="nc bnc" id="L510" title="All 2 branches missed.">            if (relPath.isEmpty()) relPath = &quot;/&quot;;</span>
+<span class="nc" id="L511">            walkResults.add(httpCheck(&quot;  &quot; + relPath, url));</span>
+<span class="nc" id="L512">        }</span>
+<span class="nc" id="L513">        return walkResults;</span>
     }
 
     /**
@@ -515,20 +520,20 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * parser dependency the rest of the goal doesn't need.
      */
     static List&lt;String&gt; extractIndexHtmlPaths(String body) {
-<span class="fc bfc" id="L518" title="All 2 branches covered.">        if (body == null) return List.of();</span>
-<span class="fc" id="L519">        List&lt;String&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        if (body == null) return List.of();</span>
+<span class="fc" id="L524">        List&lt;String&gt; result = new ArrayList&lt;&gt;();</span>
         // Match paths that are EXACTLY &quot;index.html&quot; at the root OR
         // end with &quot;/index.html&quot; — exclude javadoc-style filenames
         // like &quot;apidocs/allclasses-index.html&quot; that just happen to
         // contain &quot;index.html&quot; as a suffix without a directory-
         // boundary slash.
-<span class="fc" id="L525">        java.util.regex.Pattern p = java.util.regex.Pattern.compile(</span>
+<span class="fc" id="L530">        java.util.regex.Pattern p = java.util.regex.Pattern.compile(</span>
                 &quot;\&quot;path\&quot;\\s*:\\s*\&quot;((?:[^\&quot;]+?/)?index\\.html)\&quot;&quot;);
-<span class="fc" id="L527">        java.util.regex.Matcher m = p.matcher(body);</span>
-<span class="fc bfc" id="L528" title="All 2 branches covered.">        while (m.find()) {</span>
-<span class="fc" id="L529">            result.add(m.group(1));</span>
+<span class="fc" id="L532">        java.util.regex.Matcher m = p.matcher(body);</span>
+<span class="fc bfc" id="L533" title="All 2 branches covered.">        while (m.find()) {</span>
+<span class="fc" id="L534">            result.add(m.group(1));</span>
         }
-<span class="fc" id="L531">        return result;</span>
+<span class="fc" id="L536">        return result;</span>
     }
 
     /**
@@ -536,13 +541,13 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * whitespace; drops empty entries.
      */
     static List&lt;String&gt; parseSkipPatterns(String patterns) {
-<span class="fc bfc" id="L539" title="All 4 branches covered.">        if (patterns == null || patterns.isBlank()) return List.of();</span>
-<span class="fc" id="L540">        List&lt;String&gt; result = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L541" title="All 2 branches covered.">        for (String entry : patterns.split(&quot;,&quot;)) {</span>
-<span class="fc" id="L542">            String trimmed = entry.trim();</span>
-<span class="pc bpc" id="L543" title="1 of 2 branches missed.">            if (!trimmed.isEmpty()) result.add(trimmed);</span>
+<span class="fc bfc" id="L544" title="All 4 branches covered.">        if (patterns == null || patterns.isBlank()) return List.of();</span>
+<span class="fc" id="L545">        List&lt;String&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L546" title="All 2 branches covered.">        for (String entry : patterns.split(&quot;,&quot;)) {</span>
+<span class="fc" id="L547">            String trimmed = entry.trim();</span>
+<span class="pc bpc" id="L548" title="1 of 2 branches missed.">            if (!trimmed.isEmpty()) result.add(trimmed);</span>
         }
-<span class="fc" id="L545">        return result;</span>
+<span class="fc" id="L550">        return result;</span>
     }
 
     /**
@@ -561,19 +566,19 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
         // Skip numeric-prefixed version dirs that aren't this release.
         // Recognize a leading path segment that's all digits (or
         // ends in &quot;-checkpoint.&lt;stuff&gt;&quot;) as a version-snapshot dir.
-<span class="fc" id="L564">        int firstSlash = path.indexOf('/');</span>
-<span class="fc bfc" id="L565" title="All 2 branches covered.">        String firstSegment = firstSlash &lt; 0 ? path</span>
-<span class="fc" id="L566">                : path.substring(0, firstSlash);</span>
-<span class="fc bfc" id="L567" title="All 2 branches covered.">        if (looksLikeVersionSegment(firstSegment)</span>
-<span class="fc bfc" id="L568" title="All 2 branches covered.">                &amp;&amp; !firstSegment.equals(currentVersion)</span>
-<span class="pc bpc" id="L569" title="1 of 2 branches missed.">                &amp;&amp; !firstSegment.equals(&quot;latest&quot;)) {</span>
-<span class="fc" id="L570">            return true;</span>
+<span class="fc" id="L569">        int firstSlash = path.indexOf('/');</span>
+<span class="fc bfc" id="L570" title="All 2 branches covered.">        String firstSegment = firstSlash &lt; 0 ? path</span>
+<span class="fc" id="L571">                : path.substring(0, firstSlash);</span>
+<span class="fc bfc" id="L572" title="All 2 branches covered.">        if (looksLikeVersionSegment(firstSegment)</span>
+<span class="fc bfc" id="L573" title="All 2 branches covered.">                &amp;&amp; !firstSegment.equals(currentVersion)</span>
+<span class="pc bpc" id="L574" title="1 of 2 branches missed.">                &amp;&amp; !firstSegment.equals(&quot;latest&quot;)) {</span>
+<span class="fc" id="L575">            return true;</span>
         }
         // Apply user-configurable prefix patterns.
-<span class="fc bfc" id="L573" title="All 2 branches covered.">        for (String pattern : skipPrefixes) {</span>
-<span class="fc bfc" id="L574" title="All 2 branches covered.">            if (matchesPrefix(pattern, path)) return true;</span>
-<span class="fc" id="L575">        }</span>
-<span class="fc" id="L576">        return false;</span>
+<span class="fc bfc" id="L578" title="All 2 branches covered.">        for (String pattern : skipPrefixes) {</span>
+<span class="fc bfc" id="L579" title="All 2 branches covered.">            if (matchesPrefix(pattern, path)) return true;</span>
+<span class="fc" id="L580">        }</span>
+<span class="fc" id="L581">        return false;</span>
     }
 
     /**
@@ -583,12 +588,12 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * checkpoint forms ({@code 7-checkpoint.20260228.1}).
      */
     static boolean looksLikeVersionSegment(String segment) {
-<span class="fc bfc" id="L586" title="All 4 branches covered.">        if (segment == null || segment.isEmpty()) return false;</span>
-<span class="fc bfc" id="L587" title="All 2 branches covered.">        if (!Character.isDigit(segment.charAt(0))) return false;</span>
+<span class="fc bfc" id="L591" title="All 4 branches covered.">        if (segment == null || segment.isEmpty()) return false;</span>
+<span class="fc bfc" id="L592" title="All 2 branches covered.">        if (!Character.isDigit(segment.charAt(0))) return false;</span>
         // Numeric prefix is enough — checkpoint suffixes start with a
         // digit too. Anything starting with a digit at the gh-pages
         // top level is a snapshot dir, not a sub-site.
-<span class="fc" id="L591">        return true;</span>
+<span class="fc" id="L596">        return true;</span>
     }
 
     /**
@@ -597,23 +602,23 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * path segment.
      */
     static boolean matchesPrefix(String pattern, String path) {
-<span class="fc bfc" id="L600" title="All 2 branches covered.">        if (pattern.startsWith(&quot;*/&quot;)) {</span>
+<span class="fc bfc" id="L605" title="All 2 branches covered.">        if (pattern.startsWith(&quot;*/&quot;)) {</span>
             // *&lt;rest&gt; matches any first segment followed by /&lt;rest&gt;
-<span class="fc" id="L602">            String rest = pattern.substring(2);</span>
-<span class="fc" id="L603">            int firstSlash = path.indexOf('/');</span>
-<span class="pc bpc" id="L604" title="1 of 2 branches missed.">            if (firstSlash &lt; 0) return false;</span>
-<span class="fc" id="L605">            String afterFirst = path.substring(firstSlash + 1);</span>
-<span class="fc bfc" id="L606" title="All 2 branches covered.">            return afterFirst.startsWith(rest)</span>
-<span class="pc bpc" id="L607" title="1 of 4 branches missed.">                    || afterFirst.equals(rest.endsWith(&quot;/&quot;)</span>
-<span class="fc" id="L608">                            ? rest.substring(0, rest.length() - 1)</span>
-<span class="nc" id="L609">                            : rest);</span>
+<span class="fc" id="L607">            String rest = pattern.substring(2);</span>
+<span class="fc" id="L608">            int firstSlash = path.indexOf('/');</span>
+<span class="pc bpc" id="L609" title="1 of 2 branches missed.">            if (firstSlash &lt; 0) return false;</span>
+<span class="fc" id="L610">            String afterFirst = path.substring(firstSlash + 1);</span>
+<span class="fc bfc" id="L611" title="All 2 branches covered.">            return afterFirst.startsWith(rest)</span>
+<span class="pc bpc" id="L612" title="1 of 4 branches missed.">                    || afterFirst.equals(rest.endsWith(&quot;/&quot;)</span>
+<span class="fc" id="L613">                            ? rest.substring(0, rest.length() - 1)</span>
+<span class="nc" id="L614">                            : rest);</span>
         }
         // Literal prefix
-<span class="pc bpc" id="L612" title="1 of 2 branches missed.">        String normalizedPattern = pattern.endsWith(&quot;/&quot;)</span>
-<span class="fc" id="L613">                ? pattern.substring(0, pattern.length() - 1)</span>
-<span class="pc" id="L614">                : pattern;</span>
-<span class="fc bfc" id="L615" title="All 2 branches covered.">        return path.startsWith(pattern)</span>
-<span class="fc bfc" id="L616" title="All 2 branches covered.">                || path.equals(normalizedPattern);</span>
+<span class="pc bpc" id="L617" title="1 of 2 branches missed.">        String normalizedPattern = pattern.endsWith(&quot;/&quot;)</span>
+<span class="fc" id="L618">                ? pattern.substring(0, pattern.length() - 1)</span>
+<span class="pc" id="L619">                : pattern;</span>
+<span class="fc bfc" id="L620" title="All 2 branches covered.">        return path.startsWith(pattern)</span>
+<span class="fc bfc" id="L621" title="All 2 branches covered.">                || path.equals(normalizedPattern);</span>
     }
 
     /**
@@ -624,36 +629,36 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * configurations return 405), retries with GET.
      */
     CheckResult httpCheck(String target, String url) {
-<span class="nc" id="L627">        HttpClient client = HttpClient.newBuilder()</span>
-<span class="nc" id="L628">                .connectTimeout(Duration.ofSeconds(timeoutSeconds))</span>
-<span class="nc" id="L629">                .followRedirects(HttpClient.Redirect.NORMAL)</span>
-<span class="nc" id="L630">                .build();</span>
-<span class="nc bnc" id="L631" title="All 2 branches missed.">        for (String method : new String[]{&quot;HEAD&quot;, &quot;GET&quot;}) {</span>
+<span class="nc" id="L632">        HttpClient client = HttpClient.newBuilder()</span>
+<span class="nc" id="L633">                .connectTimeout(Duration.ofSeconds(timeoutSeconds))</span>
+<span class="nc" id="L634">                .followRedirects(HttpClient.Redirect.NORMAL)</span>
+<span class="nc" id="L635">                .build();</span>
+<span class="nc bnc" id="L636" title="All 2 branches missed.">        for (String method : new String[]{&quot;HEAD&quot;, &quot;GET&quot;}) {</span>
             try {
-<span class="nc" id="L633">                HttpRequest req = HttpRequest.newBuilder()</span>
-<span class="nc" id="L634">                        .uri(URI.create(url))</span>
-<span class="nc" id="L635">                        .timeout(Duration.ofSeconds(timeoutSeconds))</span>
-<span class="nc" id="L636">                        .method(method, HttpRequest.BodyPublishers.noBody())</span>
-<span class="nc" id="L637">                        .build();</span>
-<span class="nc" id="L638">                HttpResponse&lt;Void&gt; resp = client.send(req,</span>
-<span class="nc" id="L639">                        HttpResponse.BodyHandlers.discarding());</span>
-<span class="nc" id="L640">                int code = resp.statusCode();</span>
-<span class="nc bnc" id="L641" title="All 4 branches missed.">                if (code &gt;= 200 &amp;&amp; code &lt; 300) {</span>
-<span class="nc" id="L642">                    return CheckResult.ok(target, url);</span>
+<span class="nc" id="L638">                HttpRequest req = HttpRequest.newBuilder()</span>
+<span class="nc" id="L639">                        .uri(URI.create(url))</span>
+<span class="nc" id="L640">                        .timeout(Duration.ofSeconds(timeoutSeconds))</span>
+<span class="nc" id="L641">                        .method(method, HttpRequest.BodyPublishers.noBody())</span>
+<span class="nc" id="L642">                        .build();</span>
+<span class="nc" id="L643">                HttpResponse&lt;Void&gt; resp = client.send(req,</span>
+<span class="nc" id="L644">                        HttpResponse.BodyHandlers.discarding());</span>
+<span class="nc" id="L645">                int code = resp.statusCode();</span>
+<span class="nc bnc" id="L646" title="All 4 branches missed.">                if (code &gt;= 200 &amp;&amp; code &lt; 300) {</span>
+<span class="nc" id="L647">                    return CheckResult.ok(target, url);</span>
                 }
-<span class="nc bnc" id="L644" title="All 4 branches missed.">                if (code == 405 &amp;&amp; &quot;HEAD&quot;.equals(method)) {</span>
-<span class="nc" id="L645">                    continue; // try GET</span>
+<span class="nc bnc" id="L649" title="All 4 branches missed.">                if (code == 405 &amp;&amp; &quot;HEAD&quot;.equals(method)) {</span>
+<span class="nc" id="L650">                    continue; // try GET</span>
                 }
-<span class="nc" id="L647">                return CheckResult.fail(target, url,</span>
+<span class="nc" id="L652">                return CheckResult.fail(target, url,</span>
                         &quot;HTTP &quot; + code);
-<span class="nc" id="L649">            } catch (Exception e) {</span>
-<span class="nc bnc" id="L650" title="All 2 branches missed.">                if (&quot;HEAD&quot;.equals(method)) continue; // try GET on transport error</span>
-<span class="nc" id="L651">                return CheckResult.fail(target, url, e.getClass().getSimpleName()</span>
-<span class="nc bnc" id="L652" title="All 2 branches missed.">                        + (e.getMessage() != null ? &quot;: &quot; + e.getMessage() : &quot;&quot;));</span>
+<span class="nc" id="L654">            } catch (Exception e) {</span>
+<span class="nc bnc" id="L655" title="All 2 branches missed.">                if (&quot;HEAD&quot;.equals(method)) continue; // try GET on transport error</span>
+<span class="nc" id="L656">                return CheckResult.fail(target, url, e.getClass().getSimpleName()</span>
+<span class="nc bnc" id="L657" title="All 2 branches missed.">                        + (e.getMessage() != null ? &quot;: &quot; + e.getMessage() : &quot;&quot;));</span>
             }
         }
         // Both methods failed without producing a definitive result.
-<span class="nc" id="L656">        return CheckResult.fail(target, url, &quot;no response&quot;);</span>
+<span class="nc" id="L661">        return CheckResult.fail(target, url, &quot;no response&quot;);</span>
     }
 
     /**
@@ -663,28 +668,28 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * cannot be read.
      */
     static String readPomField(File pom, String fieldName) {
-<span class="fc bfc" id="L666" title="All 4 branches covered.">        if (pom == null || !pom.isFile()) return null;</span>
+<span class="fc bfc" id="L671" title="All 4 branches covered.">        if (pom == null || !pom.isFile()) return null;</span>
         try {
-<span class="fc" id="L668">            String content = Files.readString(pom.toPath(),</span>
+<span class="fc" id="L673">            String content = Files.readString(pom.toPath(),</span>
                     StandardCharsets.UTF_8);
-<span class="fc" id="L670">            int searchFrom = 0;</span>
-<span class="fc" id="L671">            int parentOpen = content.indexOf(&quot;&lt;parent&gt;&quot;);</span>
-<span class="fc bfc" id="L672" title="All 2 branches covered.">            if (parentOpen &gt;= 0) {</span>
-<span class="fc" id="L673">                int parentClose = content.indexOf(&quot;&lt;/parent&gt;&quot;, parentOpen);</span>
-<span class="pc bpc" id="L674" title="1 of 2 branches missed.">                if (parentClose &gt; parentOpen) {</span>
-<span class="fc" id="L675">                    searchFrom = parentClose + &quot;&lt;/parent&gt;&quot;.length();</span>
+<span class="fc" id="L675">            int searchFrom = 0;</span>
+<span class="fc" id="L676">            int parentOpen = content.indexOf(&quot;&lt;parent&gt;&quot;);</span>
+<span class="fc bfc" id="L677" title="All 2 branches covered.">            if (parentOpen &gt;= 0) {</span>
+<span class="fc" id="L678">                int parentClose = content.indexOf(&quot;&lt;/parent&gt;&quot;, parentOpen);</span>
+<span class="pc bpc" id="L679" title="1 of 2 branches missed.">                if (parentClose &gt; parentOpen) {</span>
+<span class="fc" id="L680">                    searchFrom = parentClose + &quot;&lt;/parent&gt;&quot;.length();</span>
                 }
             }
-<span class="fc" id="L678">            String openTag = &quot;&lt;&quot; + fieldName + &quot;&gt;&quot;;</span>
-<span class="fc" id="L679">            String closeTag = &quot;&lt;/&quot; + fieldName + &quot;&gt;&quot;;</span>
-<span class="fc" id="L680">            int open = content.indexOf(openTag, searchFrom);</span>
-<span class="fc bfc" id="L681" title="All 2 branches covered.">            if (open &lt; 0) return null;</span>
-<span class="fc" id="L682">            int valueStart = open + openTag.length();</span>
-<span class="fc" id="L683">            int close = content.indexOf(closeTag, valueStart);</span>
-<span class="pc bpc" id="L684" title="1 of 2 branches missed.">            if (close &lt; 0) return null;</span>
-<span class="fc" id="L685">            return content.substring(valueStart, close).trim();</span>
-<span class="nc" id="L686">        } catch (IOException e) {</span>
-<span class="nc" id="L687">            return null;</span>
+<span class="fc" id="L683">            String openTag = &quot;&lt;&quot; + fieldName + &quot;&gt;&quot;;</span>
+<span class="fc" id="L684">            String closeTag = &quot;&lt;/&quot; + fieldName + &quot;&gt;&quot;;</span>
+<span class="fc" id="L685">            int open = content.indexOf(openTag, searchFrom);</span>
+<span class="fc bfc" id="L686" title="All 2 branches covered.">            if (open &lt; 0) return null;</span>
+<span class="fc" id="L687">            int valueStart = open + openTag.length();</span>
+<span class="fc" id="L688">            int close = content.indexOf(closeTag, valueStart);</span>
+<span class="pc bpc" id="L689" title="1 of 2 branches missed.">            if (close &lt; 0) return null;</span>
+<span class="fc" id="L690">            return content.substring(valueStart, close).trim();</span>
+<span class="nc" id="L691">        } catch (IOException e) {</span>
+<span class="nc" id="L692">            return null;</span>
         }
     }
 
@@ -704,26 +709,26 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * cross-reference.
      */
     static List&lt;String&gt; readPomSubprojects(File pom) {
-<span class="pc bpc" id="L707" title="1 of 4 branches missed.">        if (pom == null || !pom.isFile()) return List.of();</span>
+<span class="pc bpc" id="L712" title="1 of 4 branches missed.">        if (pom == null || !pom.isFile()) return List.of();</span>
         String content;
         try {
-<span class="fc" id="L710">            content = Files.readString(pom.toPath(),</span>
+<span class="fc" id="L715">            content = Files.readString(pom.toPath(),</span>
                     StandardCharsets.UTF_8);
-<span class="nc" id="L712">        } catch (IOException e) {</span>
-<span class="nc" id="L713">            return List.of();</span>
-<span class="fc" id="L714">        }</span>
-<span class="fc" id="L715">        java.util.LinkedHashSet&lt;String&gt; result =</span>
+<span class="nc" id="L717">        } catch (IOException e) {</span>
+<span class="nc" id="L718">            return List.of();</span>
+<span class="fc" id="L719">        }</span>
+<span class="fc" id="L720">        java.util.LinkedHashSet&lt;String&gt; result =</span>
                 new java.util.LinkedHashSet&lt;&gt;();
-<span class="fc bfc" id="L717" title="All 2 branches covered.">        for (String tag : new String[]{&quot;subproject&quot;, &quot;module&quot;}) {</span>
-<span class="fc" id="L718">            java.util.regex.Pattern p = java.util.regex.Pattern.compile(</span>
+<span class="fc bfc" id="L722" title="All 2 branches covered.">        for (String tag : new String[]{&quot;subproject&quot;, &quot;module&quot;}) {</span>
+<span class="fc" id="L723">            java.util.regex.Pattern p = java.util.regex.Pattern.compile(</span>
                     &quot;&lt;&quot; + tag + &quot;&gt;\\s*([^&lt;\\s][^&lt;]*?)\\s*&lt;/&quot; + tag + &quot;&gt;&quot;);
-<span class="fc" id="L720">            java.util.regex.Matcher m = p.matcher(content);</span>
-<span class="fc bfc" id="L721" title="All 2 branches covered.">            while (m.find()) {</span>
-<span class="fc" id="L722">                String name = m.group(1).trim();</span>
-<span class="pc bpc" id="L723" title="1 of 2 branches missed.">                if (!name.isEmpty()) result.add(name);</span>
-<span class="fc" id="L724">            }</span>
+<span class="fc" id="L725">            java.util.regex.Matcher m = p.matcher(content);</span>
+<span class="fc bfc" id="L726" title="All 2 branches covered.">            while (m.find()) {</span>
+<span class="fc" id="L727">                String name = m.group(1).trim();</span>
+<span class="pc bpc" id="L728" title="1 of 2 branches missed.">                if (!name.isEmpty()) result.add(name);</span>
+<span class="fc" id="L729">            }</span>
         }
-<span class="fc" id="L726">        return new ArrayList&lt;&gt;(result);</span>
+<span class="fc" id="L731">        return new ArrayList&lt;&gt;(result);</span>
     }
 
     /**
@@ -732,13 +737,13 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * project itself doesn't declare one (the common case).
      */
     static String readPomGroupPath(File pom) {
-<span class="pc bpc" id="L735" title="2 of 4 branches missed.">        if (pom == null || !pom.isFile()) return null;</span>
-<span class="fc" id="L736">        String groupId = readPomField(pom, &quot;groupId&quot;);</span>
-<span class="fc bfc" id="L737" title="All 2 branches covered.">        if (groupId == null) {</span>
+<span class="pc bpc" id="L740" title="2 of 4 branches missed.">        if (pom == null || !pom.isFile()) return null;</span>
+<span class="fc" id="L741">        String groupId = readPomField(pom, &quot;groupId&quot;);</span>
+<span class="fc bfc" id="L742" title="All 2 branches covered.">        if (groupId == null) {</span>
             // Try parent groupId
-<span class="fc" id="L739">            groupId = readParentField(pom, &quot;groupId&quot;);</span>
+<span class="fc" id="L744">            groupId = readParentField(pom, &quot;groupId&quot;);</span>
         }
-<span class="fc bfc" id="L741" title="All 2 branches covered.">        return groupId == null ? null : groupId.replace('.', '/');</span>
+<span class="fc bfc" id="L746" title="All 2 branches covered.">        return groupId == null ? null : groupId.replace('.', '/');</span>
     }
 
     /**
@@ -747,31 +752,31 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * declare its own.
      */
     static String readParentField(File pom, String fieldName) {
-<span class="pc bpc" id="L750" title="2 of 4 branches missed.">        if (pom == null || !pom.isFile()) return null;</span>
+<span class="pc bpc" id="L755" title="2 of 4 branches missed.">        if (pom == null || !pom.isFile()) return null;</span>
         try {
-<span class="fc" id="L752">            String content = Files.readString(pom.toPath(),</span>
+<span class="fc" id="L757">            String content = Files.readString(pom.toPath(),</span>
                     StandardCharsets.UTF_8);
-<span class="fc" id="L754">            int parentOpen = content.indexOf(&quot;&lt;parent&gt;&quot;);</span>
-<span class="fc bfc" id="L755" title="All 2 branches covered.">            if (parentOpen &lt; 0) return null;</span>
-<span class="fc" id="L756">            int parentClose = content.indexOf(&quot;&lt;/parent&gt;&quot;, parentOpen);</span>
-<span class="pc bpc" id="L757" title="1 of 2 branches missed.">            if (parentClose &lt; 0) return null;</span>
-<span class="fc" id="L758">            String parentBlock = content.substring(parentOpen, parentClose);</span>
-<span class="fc" id="L759">            String openTag = &quot;&lt;&quot; + fieldName + &quot;&gt;&quot;;</span>
-<span class="fc" id="L760">            String closeTag = &quot;&lt;/&quot; + fieldName + &quot;&gt;&quot;;</span>
-<span class="fc" id="L761">            int open = parentBlock.indexOf(openTag);</span>
-<span class="pc bpc" id="L762" title="1 of 2 branches missed.">            if (open &lt; 0) return null;</span>
-<span class="fc" id="L763">            int valueStart = open + openTag.length();</span>
-<span class="fc" id="L764">            int close = parentBlock.indexOf(closeTag, valueStart);</span>
-<span class="pc bpc" id="L765" title="1 of 2 branches missed.">            if (close &lt; 0) return null;</span>
-<span class="fc" id="L766">            return parentBlock.substring(valueStart, close).trim();</span>
-<span class="nc" id="L767">        } catch (IOException e) {</span>
-<span class="nc" id="L768">            return null;</span>
+<span class="fc" id="L759">            int parentOpen = content.indexOf(&quot;&lt;parent&gt;&quot;);</span>
+<span class="fc bfc" id="L760" title="All 2 branches covered.">            if (parentOpen &lt; 0) return null;</span>
+<span class="fc" id="L761">            int parentClose = content.indexOf(&quot;&lt;/parent&gt;&quot;, parentOpen);</span>
+<span class="pc bpc" id="L762" title="1 of 2 branches missed.">            if (parentClose &lt; 0) return null;</span>
+<span class="fc" id="L763">            String parentBlock = content.substring(parentOpen, parentClose);</span>
+<span class="fc" id="L764">            String openTag = &quot;&lt;&quot; + fieldName + &quot;&gt;&quot;;</span>
+<span class="fc" id="L765">            String closeTag = &quot;&lt;/&quot; + fieldName + &quot;&gt;&quot;;</span>
+<span class="fc" id="L766">            int open = parentBlock.indexOf(openTag);</span>
+<span class="pc bpc" id="L767" title="1 of 2 branches missed.">            if (open &lt; 0) return null;</span>
+<span class="fc" id="L768">            int valueStart = open + openTag.length();</span>
+<span class="fc" id="L769">            int close = parentBlock.indexOf(closeTag, valueStart);</span>
+<span class="pc bpc" id="L770" title="1 of 2 branches missed.">            if (close &lt; 0) return null;</span>
+<span class="fc" id="L771">            return parentBlock.substring(valueStart, close).trim();</span>
+<span class="nc" id="L772">        } catch (IOException e) {</span>
+<span class="nc" id="L773">            return null;</span>
         }
     }
 
     static String padRight(String s, int width) {
-<span class="fc bfc" id="L773" title="All 2 branches covered.">        if (s.length() &gt;= width) return s;</span>
-<span class="fc" id="L774">        return s + &quot; &quot;.repeat(width - s.length());</span>
+<span class="fc bfc" id="L778" title="All 2 branches covered.">        if (s.length() &gt;= width) return s;</span>
+<span class="fc" id="L779">        return s + &quot; &quot;.repeat(width - s.length());</span>
     }
 
     /**
@@ -784,16 +789,16 @@ public class VerifyReleasePublishedMojo implements org.apache.maven.api.plugin.M
      * @param reason   failure detail (HTTP status, exception class),
      *                 {@code null} on success
      */
-<span class="nc" id="L787">    record CheckResult(String target, String url, boolean ok,</span>
+<span class="nc" id="L792">    record CheckResult(String target, String url, boolean ok,</span>
                        boolean skipped, String reason) {
         static CheckResult ok(String target, String url) {
-<span class="nc" id="L790">            return new CheckResult(target, url, true, false, null);</span>
+<span class="nc" id="L795">            return new CheckResult(target, url, true, false, null);</span>
         }
         static CheckResult fail(String target, String url, String reason) {
-<span class="nc" id="L793">            return new CheckResult(target, url, false, false, reason);</span>
+<span class="nc" id="L798">            return new CheckResult(target, url, false, false, reason);</span>
         }
         static CheckResult skipped(String target, String url) {
-<span class="nc" id="L796">            return new CheckResult(target, url, false, true, null);</span>
+<span class="nc" id="L801">            return new CheckResult(target, url, false, true, null);</span>
         }
     }
 }

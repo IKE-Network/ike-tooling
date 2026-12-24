@@ -1,6 +1,6 @@
 ---
-date_published: 2026-12-12
-date_modified: 2026-12-12
+date_published: 2026-12-23
+date_modified: 2026-12-23
 canonical_url: https://ike.network/ike-tooling/ike-maven-plugin/index.html
 ---
 
@@ -129,7 +129,7 @@ Full single-repo release in one command. The publish variant:
 2. Sets the release version (strips `-SNAPSHOT`)
 3. Stamps `project.build.outputTimestamp` from the commit timestamp (reproducible builds)
 4. Runs `mvn verify -B`
-5. Tags `v<version>`
+5. Tags `v<version>`, or `<version>` when the root POM sets `<ike.release.tagStyle>BARE</ike.release.tagStyle>`. A publish refuses the style that most of the repository’s release tags do not have
 6. Builds the site and deploys to scpexe internal site (`/srv/ike-site/<projectId>/<version>/`)
 7. Updates the `latest` symlink to point at the new version (ike-issues#303)
 8. Force-pushes the staged site to `<repo>/gh-pages` so it serves at `[https://ike.network/<projectId>/](https://ike.network/<projectId>/)[2]` via the org CNAME (ike-issues#312)

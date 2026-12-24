@@ -34,6 +34,7 @@ import java.nio.file.Paths;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.stream.Collectors;
 
@@ -262,8 +263,8 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
     // aborted before deploy. Outcome records were extracted to
     // their future packages during the Phase 4 P1 prep commit
     // (IKE-Network/ike-issues#489).
-<span class="fc" id="L265">    private NexusOutcome nexusOutcome = NexusOutcome.initial();</span>
-<span class="fc" id="L266">    private CentralOutcome centralOutcome = CentralOutcome.initial();</span>
+<span class="fc" id="L266">    private NexusOutcome nexusOutcome = NexusOutcome.initial();</span>
+<span class="fc" id="L267">    private CentralOutcome centralOutcome = CentralOutcome.initial();</span>
 
     /**
      * GitHub repository for issue tracking, used to look up a milestone
@@ -306,48 +307,61 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
             defaultValue = ResolutionScope.NAME_NEXUS)
     String resolutionScope;
 
+    /**
+     * How this repository names its release tags: {@code V_PREFIXED}
+     * ({@code v25}) or {@code BARE} ({@code 1.127.2}). A repository that
+     * also releases as a member of a working set declares the working
+     * set's style in its own root POM, because a release of the
+     * repository alone cannot see the working set's setting. A publish is
+     * refused when most of the repository's release tags have the other
+     * style; a draft warns.
+     */
+<span class="fc" id="L319">    @Parameter(property = ReleaseTagStyle.PROPERTY,</span>
+            defaultValue = &quot;V_PREFIXED&quot;)
+    ReleaseTagStyle tagStyle = ReleaseTagStyle.V_PREFIXED;
+
     /** Override working directory for tests. If null, uses current directory. */
     File baseDir;
 
     /** Creates this goal instance. */
-<span class="fc" id="L313">    public ReleaseDraftMojo() {}</span>
+<span class="fc" id="L327">    public ReleaseDraftMojo() {}</span>
 
     @Override
     protected GoalReportSpec runGoal() throws MojoException {
-<span class="pc bpc" id="L317" title="1 of 2 branches missed.">        File startDir = baseDir != null ? baseDir : new File(&quot;.&quot;);</span>
-<span class="fc" id="L318">        File gitRoot = ReleaseSupport.gitRoot(startDir);</span>
-<span class="fc" id="L319">        File rootPom = new File(gitRoot, &quot;pom.xml&quot;);</span>
+<span class="pc bpc" id="L331" title="1 of 2 branches missed.">        File startDir = baseDir != null ? baseDir : new File(&quot;.&quot;);</span>
+<span class="fc" id="L332">        File gitRoot = ReleaseSupport.gitRoot(startDir);</span>
+<span class="fc" id="L333">        File rootPom = new File(gitRoot, &quot;pom.xml&quot;);</span>
 
         // Default releaseVersion from current POM version
-<span class="fc" id="L322">        String oldVersion = ReleaseSupport.readPomVersion(rootPom);</span>
-<span class="fc bfc" id="L323" title="All 4 branches covered.">        if (releaseVersion == null || releaseVersion.isBlank()) {</span>
-<span class="fc" id="L324">            releaseVersion = ReleaseSupport.deriveReleaseVersion(oldVersion);</span>
-<span class="fc" id="L325">            getLog().info(&quot;No -DreleaseVersion specified; defaulting to: &quot; + releaseVersion);</span>
+<span class="fc" id="L336">        String oldVersion = ReleaseSupport.readPomVersion(rootPom);</span>
+<span class="fc bfc" id="L337" title="All 4 branches covered.">        if (releaseVersion == null || releaseVersion.isBlank()) {</span>
+<span class="fc" id="L338">            releaseVersion = ReleaseSupport.deriveReleaseVersion(oldVersion);</span>
+<span class="fc" id="L339">            getLog().info(&quot;No -DreleaseVersion specified; defaulting to: &quot; + releaseVersion);</span>
         }
 
         // Default nextVersion
-<span class="fc bfc" id="L329" title="All 4 branches covered.">        if (nextVersion == null || nextVersion.isBlank()) {</span>
-<span class="fc" id="L330">            nextVersion = ReleaseSupport.deriveNextSnapshot(releaseVersion);</span>
+<span class="fc bfc" id="L343" title="All 4 branches covered.">        if (nextVersion == null || nextVersion.isBlank()) {</span>
+<span class="fc" id="L344">            nextVersion = ReleaseSupport.deriveNextSnapshot(releaseVersion);</span>
         }
 
         // Reject SNAPSHOT release versions
-<span class="fc bfc" id="L334" title="All 2 branches covered.">        if (releaseVersion.contains(&quot;-SNAPSHOT&quot;)) {</span>
-<span class="fc" id="L335">            throw new MojoException(</span>
+<span class="fc bfc" id="L348" title="All 2 branches covered.">        if (releaseVersion.contains(&quot;-SNAPSHOT&quot;)) {</span>
+<span class="fc" id="L349">            throw new MojoException(</span>
                     &quot;Release version must not contain -SNAPSHOT.&quot;);
         }
 
         // Enforce SNAPSHOT suffix on next version
-<span class="fc bfc" id="L340" title="All 2 branches covered.">        if (!nextVersion.endsWith(&quot;-SNAPSHOT&quot;)) {</span>
-<span class="fc" id="L341">            throw new MojoException(</span>
+<span class="fc bfc" id="L354" title="All 2 branches covered.">        if (!nextVersion.endsWith(&quot;-SNAPSHOT&quot;)) {</span>
+<span class="fc" id="L355">            throw new MojoException(</span>
                     &quot;Next version must end with -SNAPSHOT (got '&quot; + nextVersion + &quot;').&quot;);
         }
 
         // Resolution scope (#705): parse + validate up front so a bad
         // value or a publish-at-local fails before any work.
-<span class="fc" id="L347">        ResolutionScope scope = parseResolutionScope(resolutionScope);</span>
-<span class="pc bpc" id="L348" title="1 of 4 branches missed.">        if (publish &amp;&amp; !scope.satisfiesPublishMinimum()) {</span>
-<span class="nc" id="L349">            throw new MojoException(</span>
-<span class="nc" id="L350">                    &quot;ike.resolutionScope=&quot; + scope.literalName()</span>
+<span class="fc" id="L361">        ResolutionScope scope = parseResolutionScope(resolutionScope);</span>
+<span class="pc bpc" id="L362" title="1 of 4 branches missed.">        if (publish &amp;&amp; !scope.satisfiesPublishMinimum()) {</span>
+<span class="nc" id="L363">            throw new MojoException(</span>
+<span class="nc" id="L364">                    &quot;ike.resolutionScope=&quot; + scope.literalName()</span>
                     + &quot; is rejected for a publish: it verifies nothing (the build's&quot;
                     + &quot; own install populates the local cache). A publish must&quot;
                     + &quot; confirm its artifact in a shared, consumer-resolvable&quot;
@@ -355,82 +369,93 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                     + &quot;' (default) or '&quot; + ResolutionScope.NAME_CENTRAL + &quot;' (#705).&quot;);
         }
 
-        // Validate branch and detect resume scenario (#111)
-<span class="fc" id="L359">        String currentBranch = ReleaseSupport.currentBranch(gitRoot);</span>
-<span class="fc" id="L360">        String releaseBranch = &quot;release/&quot; + releaseVersion;</span>
-<span class="fc" id="L361">        boolean resuming = false;</span>
+        // One tag style per repository: refuse to start a second one.
+<span class="fc" id="L373">        Optional&lt;String&gt; tagConflict = tagStyle.conflictIn(gitRoot);</span>
+<span class="fc bfc" id="L374" title="All 2 branches covered.">        if (tagConflict.isPresent()) {</span>
+<span class="pc bpc" id="L375" title="1 of 2 branches missed.">            if (publish) {</span>
+<span class="fc" id="L376">                throw new MojoException(tagConflict.get());</span>
+            }
+<span class="nc" id="L378">            getLog().warn(&quot;The publish would refuse: &quot; + tagConflict.get());</span>
+        }
 
-<span class="pc bpc" id="L363" title="1 of 2 branches missed.">        if (currentBranch.equals(releaseBranch)) {</span>
+        // Validate branch and detect resume scenario (#111)
+<span class="fc" id="L382">        String currentBranch = ReleaseSupport.currentBranch(gitRoot);</span>
+<span class="fc" id="L383">        String releaseBranch = &quot;release/&quot; + releaseVersion;</span>
+<span class="fc" id="L384">        boolean resuming = false;</span>
+
+<span class="pc bpc" id="L386" title="1 of 2 branches missed.">        if (currentBranch.equals(releaseBranch)) {</span>
             // Already on the release branch — resume from a failed attempt
-<span class="nc" id="L365">            getLog().info(&quot;Resuming release from existing &quot; + releaseBranch + &quot; branch&quot;);</span>
-<span class="nc" id="L366">            resuming = true;</span>
+<span class="nc" id="L388">            getLog().info(&quot;Resuming release from existing &quot; + releaseBranch + &quot; branch&quot;);</span>
+<span class="nc" id="L389">            resuming = true;</span>
         } else {
-<span class="fc bfc" id="L368" title="All 2 branches covered.">            String expectedBranch = allowBranch != null ? allowBranch : &quot;main&quot;;</span>
-<span class="fc bfc" id="L369" title="All 2 branches covered.">            if (!currentBranch.equals(expectedBranch)) {</span>
-<span class="fc" id="L370">                throw new MojoException(</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">            String expectedBranch = allowBranch != null ? allowBranch : &quot;main&quot;;</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">            if (!currentBranch.equals(expectedBranch)) {</span>
+<span class="fc" id="L393">                throw new MojoException(</span>
                         &quot;Must be on '&quot; + expectedBranch + &quot;' branch (currently on '&quot; +
                                 currentBranch + &quot;'). Use -DallowBranch=&quot; +
                                 currentBranch + &quot; to override.&quot;);
             }
 
             // Check release branch doesn't already exist
-<span class="fc" id="L377">            boolean releaseBranchExists = false;</span>
+<span class="fc" id="L400">            boolean releaseBranchExists = false;</span>
             try {
-<span class="fc" id="L379">                ReleaseSupport.execCapture(gitRoot,</span>
+<span class="fc" id="L402">                ReleaseSupport.execCapture(gitRoot,</span>
                         &quot;git&quot;, &quot;rev-parse&quot;, &quot;--verify&quot;, releaseBranch);
-<span class="fc" id="L381">                releaseBranchExists = true;</span>
-<span class="fc" id="L382">            } catch (Exception e) {</span>
+<span class="fc" id="L404">                releaseBranchExists = true;</span>
+<span class="fc" id="L405">            } catch (Exception e) {</span>
                 // Expected — branch does not exist
-<span class="fc" id="L384">            }</span>
-<span class="fc bfc" id="L385" title="All 2 branches covered.">            if (releaseBranchExists) {</span>
-<span class="fc" id="L386">                throw new MojoException(</span>
+<span class="fc" id="L407">            }</span>
+<span class="fc bfc" id="L408" title="All 2 branches covered.">            if (releaseBranchExists) {</span>
+<span class="fc" id="L409">                throw new MojoException(</span>
                         &quot;Branch '&quot; + releaseBranch + &quot;' already exists locally. &quot;
                         + &quot;Switch to it to resume, or delete it to start fresh:\n&quot;
                         + &quot;  Resume: git checkout &quot; + releaseBranch
-<span class="fc" id="L390">                        + &quot; &amp;&amp; mvn &quot; + IkeGoal.RELEASE_PUBLISH.qualified()</span>
+<span class="fc" id="L413">                        + &quot; &amp;&amp; mvn &quot; + IkeGoal.RELEASE_PUBLISH.qualified()</span>
                         + &quot;\n&quot;
                         + &quot;  Fresh:  git branch -D &quot; + releaseBranch
-<span class="fc" id="L393">                        + &quot; &amp;&amp; mvn &quot; + IkeGoal.RELEASE_PUBLISH.qualified());</span>
+<span class="fc" id="L416">                        + &quot; &amp;&amp; mvn &quot; + IkeGoal.RELEASE_PUBLISH.qualified());</span>
             }
         }
 
         // ── Build request + early (mvnw-less) context for ReleasePrep ──
-<span class="fc" id="L398">        ReleaseRequest request = new ReleaseRequest(</span>
+<span class="fc" id="L421">        ReleaseRequest request = new ReleaseRequest(</span>
                 releaseVersion, nextVersion, publish, skipVerify, allowBranch,
                 publishSite, nonRecursiveSite, skipOrgSite, publishToCentral,
                 nexusDeployMaxAttempts, nexusDeployBackoffSeconds, skipNexusDeploy,
                 centralDeployMaxAttempts, centralDeployBackoffSeconds, skipCentralDeploy,
-                centralDeployAsync, centralSentinelDir, issueRepo, ignoreWarnings);
+                centralDeployAsync, centralSentinelDir, issueRepo, ignoreWarnings,
+                tagStyle);
         // Every Maven the release starts runs on this Maven's settings
         // and local repository (IKE-Network/ike-issues#1469).
-<span class="fc" id="L406">        ReleaseContext earlyCtx = new ReleaseContext(gitRoot, null, getLog(), request,</span>
-<span class="fc" id="L407">                ChildMaven.of(getSession(), getLog()));</span>
+<span class="fc" id="L430">        ReleaseContext earlyCtx = new ReleaseContext(gitRoot, null, getLog(), request,</span>
+<span class="fc" id="L431">                ChildMaven.of(getSession(), getLog()));</span>
 
         // ── Prep phase: B3–B12 (clean worktree, preflight, javadoc,
         //    SNAPSHOT scan, foundation bake, upstream alignment,
         //    commit-timestamp resolution) ──
-<span class="fc" id="L412">        PrepOutcome prep = new ReleasePrep(earlyCtx, getSession()).execute();</span>
-<span class="fc" id="L413">        String projectId = prep.projectId();</span>
-<span class="fc" id="L414">        String releaseTimestamp = prep.releaseTimestamp();</span>
+<span class="fc" id="L436">        PrepOutcome prep = new ReleasePrep(earlyCtx, getSession()).execute();</span>
+<span class="fc" id="L437">        String projectId = prep.projectId();</span>
+<span class="fc" id="L438">        String releaseTimestamp = prep.releaseTimestamp();</span>
 
         // ── B10: Draft-mode short-circuit ────────────────────────────
-<span class="fc bfc" id="L417" title="All 2 branches covered.">        if (prep.draftMode()) {</span>
-<span class="fc" id="L418">            return new DraftRenderer(earlyCtx).render(</span>
-<span class="fc" id="L419">                    prep, startDir.toPath(), oldVersion, releaseBranch);</span>
+<span class="fc bfc" id="L441" title="All 2 branches covered.">        if (prep.draftMode()) {</span>
+<span class="fc" id="L442">            return new DraftRenderer(earlyCtx).render(</span>
+<span class="fc" id="L443">                    prep, startDir.toPath(), oldVersion, releaseBranch);</span>
         }
 
         // ── Release ───────────────────────────────────────────────────
 
         // Resolve Maven wrapper (publish path only — draft returned above).
-<span class="fc" id="L425">        File mvnw = ReleaseSupport.resolveMavenWrapper(gitRoot, getLog());</span>
-<span class="fc" id="L426">        ReleaseContext ctx = earlyCtx.withMvnw(mvnw);</span>
+<span class="fc" id="L449">        File mvnw = ReleaseSupport.resolveMavenWrapper(gitRoot, getLog());</span>
+<span class="fc" id="L450">        ReleaseContext ctx = earlyCtx.withMvnw(mvnw);</span>
+<span class="fc" id="L451">        String releaseTag = request.releaseTag();</span>
 
         // Build environment audit (needs mvnw for --version)
-<span class="fc" id="L429">        logAudit(ctx, currentBranch, releaseBranch, oldVersion, projectId);</span>
+<span class="fc" id="L454">        logAudit(ctx, currentBranch, releaseBranch, oldVersion, projectId);</span>
 
         // ── Local phase: B13–B19 (cut branch, set version, install,
         //    pre-flight site, commit, tag, restore, merge, post-bump) ──
-<span class="fc" id="L433">        new LocalPhase(ctx).execute(new LocalInput(</span>
+<span class="fc" id="L458">        new LocalPhase(ctx).execute(new LocalInput(</span>
                 oldVersion, releaseTimestamp, resuming));
 
         // ── External actions (all local work is done) ─────────────────
@@ -445,43 +470,43 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         //   4. Push tag + main (additive — safe to retry)
         //   5. GitHub Release (additive — safe to retry)
 
-<span class="fc" id="L448">        getLog().info(&quot;&quot;);</span>
-<span class="fc" id="L449">        getLog().info(&quot;Local work complete. Starting external deploys...&quot;);</span>
-<span class="fc" id="L450">        getLog().info(&quot;&quot;);</span>
+<span class="fc" id="L473">        getLog().info(&quot;&quot;);</span>
+<span class="fc" id="L474">        getLog().info(&quot;Local work complete. Starting external deploys...&quot;);</span>
+<span class="fc" id="L475">        getLog().info(&quot;&quot;);</span>
 
         // Track gh-pages publish outcome separately from Nexus deploy.
         // Used to gate the &quot;GitHub Pages: ...&quot; line in the release-
         // complete summary so the log does not falsely claim success
         // when the publish actually failed. ike-issues#329.
-<span class="pc bpc" id="L456" title="1 of 2 branches missed.">        boolean ghPagesPublished = !publishSite;  // skipped == &quot;no failure&quot;</span>
+<span class="pc bpc" id="L481" title="1 of 2 branches missed.">        boolean ghPagesPublished = !publishSite;  // skipped == &quot;no failure&quot;</span>
         // Detach the worktree to the release tag for the externally-
         // visible deploy steps. The WorktreeGuard restores the worktree
         // to main on any exit path; foreign mid-flight changes are
         // stashed first (ike-issues#373).
-<span class="fc" id="L461">        try (WorktreeGuard worktreeGuard = WorktreeGuard.detach(ctx,</span>
-                &quot;v&quot; + releaseVersion,
-<span class="fc" id="L463">                () -&gt; stashForeignWorktreeChanges(ctx, releaseVersion))) {</span>
+<span class="fc" id="L486">        try (WorktreeGuard worktreeGuard = WorktreeGuard.detach(ctx,</span>
+                releaseTag,
+<span class="fc" id="L488">                () -&gt; stashForeignWorktreeChanges(ctx, releaseVersion))) {</span>
             // ── Site generation (must succeed before Nexus deploy) ────
             // A release without a valid site is incomplete. The tag
             // checkout wiped target/, so everything is rebuilt here.
-<span class="pc bpc" id="L467" title="1 of 2 branches missed.">            if (publishSite) {</span>
+<span class="pc bpc" id="L492" title="1 of 2 branches missed.">            if (publishSite) {</span>
                 // 1. Verify (generates JaCoCo coverage data)
-<span class="nc" id="L469">                ReleaseSupport.exec(gitRoot, getLog(),</span>
-<span class="nc" id="L470">                        ctx.mvn(&quot;verify&quot;, &quot;-B&quot;, &quot;-T&quot;, &quot;1&quot;));</span>
+<span class="nc" id="L494">                ReleaseSupport.exec(gitRoot, getLog(),</span>
+<span class="nc" id="L495">                        ctx.mvn(&quot;verify&quot;, &quot;-B&quot;, &quot;-T&quot;, &quot;1&quot;));</span>
 
                 // 2. Generate release history XHTML for site inclusion
                 try {
-<span class="nc" id="L474">                    Path generatedXhtml = gitRoot.toPath()</span>
-<span class="nc" id="L475">                            .resolve(&quot;target&quot;).resolve(&quot;generated-site&quot;).resolve(&quot;xhtml&quot;);</span>
-<span class="nc" id="L476">                    Path xhtmlFile = ReleaseNotesSupport.generateFullHistoryXhtml(</span>
-<span class="nc" id="L477">                            issueRepo, generatedXhtml, getLog());</span>
-<span class="nc bnc" id="L478" title="All 2 branches missed.">                    if (xhtmlFile != null) {</span>
-<span class="nc" id="L479">                        getLog().info(&quot;Generated release history: &quot; + xhtmlFile);</span>
+<span class="nc" id="L499">                    Path generatedXhtml = gitRoot.toPath()</span>
+<span class="nc" id="L500">                            .resolve(&quot;target&quot;).resolve(&quot;generated-site&quot;).resolve(&quot;xhtml&quot;);</span>
+<span class="nc" id="L501">                    Path xhtmlFile = ReleaseNotesSupport.generateFullHistoryXhtml(</span>
+<span class="nc" id="L502">                            issueRepo, generatedXhtml, getLog());</span>
+<span class="nc bnc" id="L503" title="All 2 branches missed.">                    if (xhtmlFile != null) {</span>
+<span class="nc" id="L504">                        getLog().info(&quot;Generated release history: &quot; + xhtmlFile);</span>
                     }
-<span class="nc" id="L481">                } catch (Exception e) {</span>
-<span class="nc" id="L482">                    getLog().warn(&quot;Could not generate site release notes: &quot;</span>
-<span class="nc" id="L483">                            + e.getMessage());</span>
-<span class="nc" id="L484">                }</span>
+<span class="nc" id="L506">                } catch (Exception e) {</span>
+<span class="nc" id="L507">                    getLog().warn(&quot;Could not generate site release notes: &quot;</span>
+<span class="nc" id="L508">                            + e.getMessage());</span>
+<span class="nc" id="L509">                }</span>
 
                 // 3. Build site (generates JaCoCo HTML from jacoco.exec).
                 //    -Drelease.bootstrap.version=oldVersion (X-SNAPSHOT)
@@ -489,20 +514,20 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 //    root poms that declare it (#370). See the
                 //    &quot;X-SNAPSHOT bootstrap (2 of 2)&quot; comment on the
                 //    pre-flight site invocation for the full pattern.
-<span class="nc" id="L492">                List&lt;String&gt; buildArgs = new ArrayList&lt;&gt;();</span>
-<span class="nc" id="L493">                buildArgs.add(&quot;site&quot;);</span>
-<span class="nc" id="L494">                buildArgs.add(&quot;-B&quot;);</span>
-<span class="nc" id="L495">                buildArgs.add(&quot;-T&quot;);</span>
-<span class="nc" id="L496">                buildArgs.add(&quot;1&quot;);</span>
-<span class="nc" id="L497">                buildArgs.add(&quot;-Drelease.bootstrap.version=&quot; + oldVersion);</span>
-<span class="nc bnc" id="L498" title="All 2 branches missed.">                if (nonRecursiveSite) buildArgs.add(&quot;-N&quot;);</span>
-<span class="nc" id="L499">                ReleaseSupport.exec(gitRoot, getLog(),</span>
-<span class="nc" id="L500">                        ctx.mvn(buildArgs.toArray(new String[0])));</span>
+<span class="nc" id="L517">                List&lt;String&gt; buildArgs = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L518">                buildArgs.add(&quot;site&quot;);</span>
+<span class="nc" id="L519">                buildArgs.add(&quot;-B&quot;);</span>
+<span class="nc" id="L520">                buildArgs.add(&quot;-T&quot;);</span>
+<span class="nc" id="L521">                buildArgs.add(&quot;1&quot;);</span>
+<span class="nc" id="L522">                buildArgs.add(&quot;-Drelease.bootstrap.version=&quot; + oldVersion);</span>
+<span class="nc bnc" id="L523" title="All 2 branches missed.">                if (nonRecursiveSite) buildArgs.add(&quot;-N&quot;);</span>
+<span class="nc" id="L524">                ReleaseSupport.exec(gitRoot, getLog(),</span>
+<span class="nc" id="L525">                        ctx.mvn(buildArgs.toArray(new String[0])));</span>
 
                 // 4. Inject breadcrumbs into JaCoCo reports
-<span class="nc" id="L503">                getLog().info(&quot;Injecting breadcrumbs into JaCoCo reports...&quot;);</span>
-<span class="nc" id="L504">                ReleaseSupport.exec(gitRoot, getLog(),</span>
-<span class="nc" id="L505">                        ctx.mvn(&quot;network.ike.tooling:ike-maven-plugin:inject-breadcrumb&quot;,</span>
+<span class="nc" id="L528">                getLog().info(&quot;Injecting breadcrumbs into JaCoCo reports...&quot;);</span>
+<span class="nc" id="L529">                ReleaseSupport.exec(gitRoot, getLog(),</span>
+<span class="nc" id="L530">                        ctx.mvn(&quot;network.ike.tooling:ike-maven-plugin:inject-breadcrumb&quot;,</span>
                                 &quot;-B&quot;, &quot;-T&quot;, &quot;1&quot;));
 
                 // 4b. Overlay IKE green theme on generated Javadoc apidocs
@@ -510,9 +535,9 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 //     resource-files/ike-theme.css next to the stock
                 //     stylesheet.css and patches every HTML page to
                 //     link both.
-<span class="nc" id="L513">                getLog().info(&quot;Injecting IKE theme into Javadoc apidocs...&quot;);</span>
-<span class="nc" id="L514">                ReleaseSupport.exec(gitRoot, getLog(),</span>
-<span class="nc" id="L515">                        ctx.mvn(&quot;network.ike.tooling:ike-maven-plugin:inject-javadoc-theme&quot;,</span>
+<span class="nc" id="L538">                getLog().info(&quot;Injecting IKE theme into Javadoc apidocs...&quot;);</span>
+<span class="nc" id="L539">                ReleaseSupport.exec(gitRoot, getLog(),</span>
+<span class="nc" id="L540">                        ctx.mvn(&quot;network.ike.tooling:ike-maven-plugin:inject-javadoc-theme&quot;,</span>
                                 &quot;-B&quot;, &quot;-T&quot;, &quot;1&quot;));
 
                 // 5. Stage site (packages for deploy)
@@ -523,24 +548,24 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 // and get picked up by publishProjectSiteToGhPages'
                 // unwrap heuristics. Caused v6 workspace site to
                 // ship a stale v3-era footer. ike-issues#351 v3.
-<span class="nc" id="L526">                Path stagingDirToClean = gitRoot.toPath()</span>
-<span class="nc" id="L527">                        .resolve(&quot;target&quot;).resolve(&quot;staging&quot;);</span>
-<span class="nc bnc" id="L528" title="All 2 branches missed.">                if (Files.isDirectory(stagingDirToClean)) {</span>
-<span class="nc" id="L529">                    getLog().info(&quot;Cleaning stale target/staging/ &quot;</span>
+<span class="nc" id="L551">                Path stagingDirToClean = gitRoot.toPath()</span>
+<span class="nc" id="L552">                        .resolve(&quot;target&quot;).resolve(&quot;staging&quot;);</span>
+<span class="nc bnc" id="L553" title="All 2 branches missed.">                if (Files.isDirectory(stagingDirToClean)) {</span>
+<span class="nc" id="L554">                    getLog().info(&quot;Cleaning stale target/staging/ &quot;</span>
                             + &quot;before site:stage (#351)...&quot;);
-<span class="nc" id="L531">                    ReleaseSupport.deleteDirectory(stagingDirToClean);</span>
+<span class="nc" id="L556">                    ReleaseSupport.deleteDirectory(stagingDirToClean);</span>
                 }
                 // -Drelease.bootstrap.version: X-SNAPSHOT bootstrap
                 // (see pre-flight site invocation for full pattern).
-<span class="nc" id="L535">                List&lt;String&gt; stageArgs = new ArrayList&lt;&gt;();</span>
-<span class="nc" id="L536">                stageArgs.add(&quot;site:stage&quot;);</span>
-<span class="nc" id="L537">                stageArgs.add(&quot;-B&quot;);</span>
-<span class="nc" id="L538">                stageArgs.add(&quot;-T&quot;);</span>
-<span class="nc" id="L539">                stageArgs.add(&quot;1&quot;);</span>
-<span class="nc" id="L540">                stageArgs.add(&quot;-Drelease.bootstrap.version=&quot; + oldVersion);</span>
-<span class="nc bnc" id="L541" title="All 2 branches missed.">                if (nonRecursiveSite) stageArgs.add(&quot;-N&quot;);</span>
-<span class="nc" id="L542">                ReleaseSupport.exec(gitRoot, getLog(),</span>
-<span class="nc" id="L543">                        ctx.mvn(stageArgs.toArray(new String[0])));</span>
+<span class="nc" id="L560">                List&lt;String&gt; stageArgs = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L561">                stageArgs.add(&quot;site:stage&quot;);</span>
+<span class="nc" id="L562">                stageArgs.add(&quot;-B&quot;);</span>
+<span class="nc" id="L563">                stageArgs.add(&quot;-T&quot;);</span>
+<span class="nc" id="L564">                stageArgs.add(&quot;1&quot;);</span>
+<span class="nc" id="L565">                stageArgs.add(&quot;-Drelease.bootstrap.version=&quot; + oldVersion);</span>
+<span class="nc bnc" id="L566" title="All 2 branches missed.">                if (nonRecursiveSite) stageArgs.add(&quot;-N&quot;);</span>
+<span class="nc" id="L567">                ReleaseSupport.exec(gitRoot, getLog(),</span>
+<span class="nc" id="L568">                        ctx.mvn(stageArgs.toArray(new String[0])));</span>
 
                 // 6. Publish to gh-pages (while target/staging/ exists).
                 // Best-effort — failures warn but don't block Nexus
@@ -550,14 +575,14 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 // dependency) is the canonical site distribution
                 // channel.
                 try {
-<span class="nc" id="L553">                    SiteDeployResult result = deploySiteAndPublish(ctx,</span>
+<span class="nc" id="L578">                    SiteDeployResult result = deploySiteAndPublish(ctx,</span>
                             projectId, releaseVersion);
-<span class="nc" id="L555">                    ghPagesPublished = result.ghPagesPublished();</span>
-<span class="nc" id="L556">                } catch (Exception e) {</span>
-<span class="nc" id="L557">                    logSiteDeployRetryInstructions(projectId, releaseVersion,</span>
-<span class="nc" id="L558">                            e.getMessage());</span>
-<span class="nc" id="L559">                    ghPagesPublished = false;</span>
-<span class="nc" id="L560">                }</span>
+<span class="nc" id="L580">                    ghPagesPublished = result.ghPagesPublished();</span>
+<span class="nc" id="L581">                } catch (Exception e) {</span>
+<span class="nc" id="L582">                    logSiteDeployRetryInstructions(projectId, releaseVersion,</span>
+<span class="nc" id="L583">                            e.getMessage());</span>
+<span class="nc" id="L584">                    ghPagesPublished = false;</span>
+<span class="nc" id="L585">                }</span>
 
                 // Auto-register this release on the IKE Network org-site
                 // (ike-issues#367; #398 folded into ike:site-publish).
@@ -578,12 +603,12 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 //
                 // Best-effort: site-publish failure warns but does not
                 // abort the release. Nexus deploy still runs.
-<span class="nc bnc" id="L581" title="All 6 branches missed.">                if (publishSite &amp;&amp; ghPagesPublished</span>
-<span class="nc bnc" id="L582" title="All 2 branches missed.">                        &amp;&amp; !skipOrgSite &amp;&amp; prep.hasOrigin()) {</span>
-<span class="nc" id="L583">                    getLog().info(&quot;&quot;);</span>
-<span class="nc" id="L584">                    getLog().info(&quot;Registering release on IKE Network &quot;</span>
+<span class="nc bnc" id="L606" title="All 6 branches missed.">                if (publishSite &amp;&amp; ghPagesPublished</span>
+<span class="nc bnc" id="L607" title="All 2 branches missed.">                        &amp;&amp; !skipOrgSite &amp;&amp; prep.hasOrigin()) {</span>
+<span class="nc" id="L608">                    getLog().info(&quot;&quot;);</span>
+<span class="nc" id="L609">                    getLog().info(&quot;Registering release on IKE Network &quot;</span>
                             + &quot;landing page (#367; via &quot;
-<span class="nc" id="L586">                            + IkeGoal.SITE_PUBLISH.qualified()</span>
+<span class="nc" id="L611">                            + IkeGoal.SITE_PUBLISH.qualified()</span>
                             + &quot; after #398)...&quot;);
                     try {
                         // #398: site convergence — registration is the
@@ -591,19 +616,19 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                         // ike:site-publish. The site itself was already
                         // pushed to gh-pages above, so opt out of the
                         // DeployedSiteReconciler with -DupdateSite=false.
-<span class="nc" id="L594">                        ReleaseSupport.exec(gitRoot, getLog(),</span>
-<span class="nc" id="L595">                                ctx.mvn(IkeGoal.SITE_PUBLISH.qualified(),</span>
+<span class="nc" id="L619">                        ReleaseSupport.exec(gitRoot, getLog(),</span>
+<span class="nc" id="L620">                                ctx.mvn(IkeGoal.SITE_PUBLISH.qualified(),</span>
                                         &quot;-DupdateSite=false&quot;,
                                         &quot;-B&quot;));
-<span class="nc" id="L598">                    } catch (Exception e) {</span>
-<span class="nc" id="L599">                        getLog().warn(&quot;  ⚠ Org-site registration &quot;</span>
-<span class="nc" id="L600">                                + &quot;failed (non-fatal): &quot; + e.getMessage());</span>
-<span class="nc" id="L601">                        getLog().warn(&quot;    The release itself is &quot;</span>
+<span class="nc" id="L623">                    } catch (Exception e) {</span>
+<span class="nc" id="L624">                        getLog().warn(&quot;  ⚠ Org-site registration &quot;</span>
+<span class="nc" id="L625">                                + &quot;failed (non-fatal): &quot; + e.getMessage());</span>
+<span class="nc" id="L626">                        getLog().warn(&quot;    The release itself is &quot;</span>
                                 + &quot;complete. To retry: cd to a checkout &quot;
-                                + &quot;at the v&quot; + releaseVersion
+                                + &quot;at the &quot; + releaseTag
                                 + &quot; tag and run &quot;
                                 + &quot;mvn ike:site-publish -DupdateSite=false&quot;);
-<span class="nc" id="L606">                    }</span>
+<span class="nc" id="L631">                    }</span>
                 }
             }
 
@@ -615,7 +640,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
             //      records the gap but lets tag/main/GH Release
             //      still publish since Nexus already has the artifact).
             // Site was already deployed above (before clean wipes staging).
-<span class="fc" id="L618">            deployArtifacts(ctx);</span>
+<span class="fc" id="L643">            deployArtifacts(ctx);</span>
         }
         // WorktreeGuard.close() has restored the worktree to main —
         // rationale for the stash step is on stashForeignWorktreeChanges.
@@ -631,21 +656,21 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         // incoherence becomes a red build, never a silent downstream.
         // Skipped when the deploy was skipped (nothing was published to
         // verify) or there is no origin (a local-only release).
-<span class="pc bpc" id="L634" title="3 of 4 branches missed.">        if (prep.hasOrigin() &amp;&amp; nexusOutcome.succeeded()) {</span>
-<span class="nc" id="L635">            CoherenceVerifier coherence = new CoherenceVerifier(getSession(), getLog());</span>
-<span class="nc" id="L636">            coherence.verifySelfResolves(</span>
-<span class="nc" id="L637">                    ReleaseSupport.readPomGroupId(rootPom), projectId,</span>
+<span class="pc bpc" id="L659" title="3 of 4 branches missed.">        if (prep.hasOrigin() &amp;&amp; nexusOutcome.succeeded()) {</span>
+<span class="nc" id="L660">            CoherenceVerifier coherence = new CoherenceVerifier(getSession(), getLog());</span>
+<span class="nc" id="L661">            coherence.verifySelfResolves(</span>
+<span class="nc" id="L662">                    ReleaseSupport.readPomGroupId(rootPom), projectId,</span>
                     releaseVersion, scope);
-<span class="nc" id="L639">            coherence.assertUpstreamPinsCurrent(gitRoot, scope);</span>
-<span class="pc bpc" id="L640" title="1 of 2 branches missed.">        } else if (skipNexusDeploy) {</span>
-<span class="fc" id="L641">            getLog().warn(&quot;Coherence gate skipped: ike.skipNexusDeploy=true &quot;</span>
+<span class="nc" id="L664">            coherence.assertUpstreamPinsCurrent(gitRoot, scope);</span>
+<span class="pc bpc" id="L665" title="1 of 2 branches missed.">        } else if (skipNexusDeploy) {</span>
+<span class="fc" id="L666">            getLog().warn(&quot;Coherence gate skipped: ike.skipNexusDeploy=true &quot;</span>
                     + &quot;— nothing was published to verify (#705).&quot;);
         }
 
         // ── Finalize: push tag + main, create GitHub Release ─────
-<span class="fc" id="L646">        new FinalizePhase(ctx).execute(new FinalizeInput(</span>
-<span class="fc" id="L647">                prep.hasOrigin(), projectId, releaseVersion,</span>
-<span class="fc" id="L648">                prep.foundationUpgrades()));</span>
+<span class="fc" id="L671">        new FinalizePhase(ctx).execute(new FinalizeInput(</span>
+<span class="fc" id="L672">                prep.hasOrigin(), projectId, releaseVersion,</span>
+<span class="fc" id="L673">                prep.foundationUpgrades()));</span>
 
         // Pre-#304: this block called cleanRemoteSiteDir to ssh-delete
         // the main-branch snapshot mirror on scpexe://proxy. With the
@@ -654,40 +679,40 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         // VCS state file now managed by ws:release for workspace-level
         // releases. Single-repo ike:release does not write VCS state.
 
-<span class="fc" id="L657">        getLog().info(&quot;&quot;);</span>
-<span class="fc" id="L658">        getLog().info(&quot;Release &quot; + releaseVersion + &quot; complete.&quot;);</span>
-<span class="fc" id="L659">        getLog().info(&quot;  Tagged: v&quot; + releaseVersion);</span>
+<span class="fc" id="L682">        getLog().info(&quot;&quot;);</span>
+<span class="fc" id="L683">        getLog().info(&quot;Release &quot; + releaseVersion + &quot; complete.&quot;);</span>
+<span class="fc" id="L684">        getLog().info(&quot;  Tagged: &quot; + releaseTag);</span>
         // Two-phase deploy outcome (#482). Nexus is mandatory and a
         // failure aborts before this point, so a successful release
         // by definition has the Nexus outcome marked succeeded — but
         // log defensively in case skipNexusDeploy was set.
-<span class="pc bpc" id="L664" title="1 of 2 branches missed.">        if (nexusOutcome.succeeded()) {</span>
-<span class="nc" id="L665">            getLog().info(&quot;  Deployed to Nexus (cycle &quot;</span>
-<span class="nc" id="L666">                    + nexusOutcome.attempts() + &quot;/&quot;</span>
+<span class="pc bpc" id="L689" title="1 of 2 branches missed.">        if (nexusOutcome.succeeded()) {</span>
+<span class="nc" id="L690">            getLog().info(&quot;  Deployed to Nexus (cycle &quot;</span>
+<span class="nc" id="L691">                    + nexusOutcome.attempts() + &quot;/&quot;</span>
                     + nexusDeployMaxAttempts + &quot;)&quot;);
-<span class="pc bpc" id="L668" title="1 of 2 branches missed.">        } else if (skipNexusDeploy) {</span>
-<span class="fc" id="L669">            getLog().warn(&quot;  Nexus deploy skipped &quot;</span>
+<span class="pc bpc" id="L693" title="1 of 2 branches missed.">        } else if (skipNexusDeploy) {</span>
+<span class="fc" id="L694">            getLog().warn(&quot;  Nexus deploy skipped &quot;</span>
                     + &quot;(ike.skipNexusDeploy=true)&quot;);
         }
-<span class="pc bpc" id="L672" title="1 of 2 branches missed.">        if (publishToCentral) {</span>
-<span class="nc bnc" id="L673" title="All 2 branches missed.">            if (centralOutcome.asyncSpawned()) {</span>
-<span class="nc" id="L674">                getLog().info(&quot;  Maven Central: running async — &quot;</span>
+<span class="pc bpc" id="L697" title="1 of 2 branches missed.">        if (publishToCentral) {</span>
+<span class="nc bnc" id="L698" title="All 2 branches missed.">            if (centralOutcome.asyncSpawned()) {</span>
+<span class="nc" id="L699">                getLog().info(&quot;  Maven Central: running async — &quot;</span>
                         + &quot;track with `mvn &quot;
-<span class="nc" id="L676">                        + IkeGoal.CENTRAL_STATUS.qualified()</span>
-<span class="nc" id="L677">                        + &quot;`, tail &quot; + centralOutcome.logPath());</span>
-<span class="nc bnc" id="L678" title="All 2 branches missed.">            } else if (centralOutcome.succeeded()) {</span>
-<span class="nc" id="L679">                getLog().info(&quot;  Published to Maven Central &quot;</span>
-<span class="nc" id="L680">                        + &quot;(cycle &quot; + centralOutcome.attempts()</span>
+<span class="nc" id="L701">                        + IkeGoal.CENTRAL_STATUS.qualified()</span>
+<span class="nc" id="L702">                        + &quot;`, tail &quot; + centralOutcome.logPath());</span>
+<span class="nc bnc" id="L703" title="All 2 branches missed.">            } else if (centralOutcome.succeeded()) {</span>
+<span class="nc" id="L704">                getLog().info(&quot;  Published to Maven Central &quot;</span>
+<span class="nc" id="L705">                        + &quot;(cycle &quot; + centralOutcome.attempts()</span>
                         + &quot;/&quot; + centralDeployMaxAttempts + &quot;)&quot;);
-<span class="nc bnc" id="L682" title="All 2 branches missed.">            } else if (centralOutcome.skipReason() != null) {</span>
-<span class="nc" id="L683">                getLog().warn(&quot;  Maven Central skipped: &quot;</span>
-<span class="nc" id="L684">                        + centralOutcome.skipReason());</span>
-<span class="nc bnc" id="L685" title="All 2 branches missed.">            } else if (centralOutcome.attempts() &gt; 0) {</span>
-<span class="nc" id="L686">                getLog().warn(&quot;  Maven Central deploy FAILED after &quot;</span>
-<span class="nc" id="L687">                        + centralOutcome.attempts() + &quot;/&quot;</span>
+<span class="nc bnc" id="L707" title="All 2 branches missed.">            } else if (centralOutcome.skipReason() != null) {</span>
+<span class="nc" id="L708">                getLog().warn(&quot;  Maven Central skipped: &quot;</span>
+<span class="nc" id="L709">                        + centralOutcome.skipReason());</span>
+<span class="nc bnc" id="L710" title="All 2 branches missed.">            } else if (centralOutcome.attempts() &gt; 0) {</span>
+<span class="nc" id="L711">                getLog().warn(&quot;  Maven Central deploy FAILED after &quot;</span>
+<span class="nc" id="L712">                        + centralOutcome.attempts() + &quot;/&quot;</span>
                         + centralDeployMaxAttempts + &quot; cycles — &quot;
                         + &quot;Nexus has v&quot; + releaseVersion + &quot;; &quot;
-                        + &quot;retry: checkout v&quot; + releaseVersion
+<span class="nc" id="L715">                        + &quot;retry: checkout &quot; + tagStyle.tagFor(releaseVersion)</span>
                         + &quot; and run `mvn jreleaser:deploy`&quot;);
             }
         }
@@ -696,40 +721,40 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         // mirror at ike.komet.sh); that path was retired in #304 since
         // gh-pages is public, HTTPS, and doesn't depend on
         // LAN/WireGuard reachability.
-<span class="pc bpc" id="L699" title="1 of 2 branches missed.">        if (publishSite) {</span>
-<span class="nc bnc" id="L700" title="All 2 branches missed.">            if (ghPagesPublished) {</span>
+<span class="pc bpc" id="L724" title="1 of 2 branches missed.">        if (publishSite) {</span>
+<span class="nc bnc" id="L725" title="All 2 branches missed.">            if (ghPagesPublished) {</span>
                 // Hybrid structure (#332): current at root, versioned
                 // snapshot, latest alias.
-<span class="nc" id="L703">                getLog().info(&quot;  GitHub Pages:&quot;);</span>
-<span class="nc" id="L704">                getLog().info(&quot;    Current:   https://ike.network/&quot;</span>
+<span class="nc" id="L728">                getLog().info(&quot;  GitHub Pages:&quot;);</span>
+<span class="nc" id="L729">                getLog().info(&quot;    Current:   https://ike.network/&quot;</span>
                         + projectId + &quot;/&quot;);
-<span class="nc" id="L706">                getLog().info(&quot;    Versioned: https://ike.network/&quot;</span>
+<span class="nc" id="L731">                getLog().info(&quot;    Versioned: https://ike.network/&quot;</span>
                         + projectId + &quot;/&quot; + releaseVersion + &quot;/&quot;);
-<span class="nc" id="L708">                getLog().info(&quot;    Latest:    https://ike.network/&quot;</span>
+<span class="nc" id="L733">                getLog().info(&quot;    Latest:    https://ike.network/&quot;</span>
                         + projectId + &quot;/latest/&quot;);
             } else {
                 // Don't lie about state. Earlier behavior printed the
                 // success line unconditionally; ike-issues#329.
-<span class="nc" id="L713">                getLog().warn(&quot;  GitHub Pages: ❌ publish failed &quot;</span>
+<span class="nc" id="L738">                getLog().warn(&quot;  GitHub Pages: ❌ publish failed &quot;</span>
                         + &quot;(see WARNING above)&quot;);
-<span class="nc" id="L715">                getLog().warn(&quot;    Retry: mvn &quot;</span>
-<span class="nc" id="L716">                        + IkeGoal.SITE_PUBLISH.qualified() + &quot; &quot;</span>
+<span class="nc" id="L740">                getLog().warn(&quot;    Retry: mvn &quot;</span>
+<span class="nc" id="L741">                        + IkeGoal.SITE_PUBLISH.qualified() + &quot; &quot;</span>
                         + &quot;-DupdateRegistration=false &quot;
                         + &quot;-DreleaseVersion=&quot; + releaseVersion);
             }
         }
-<span class="fc" id="L721">        getLog().info(&quot;  Merged to main&quot;);</span>
-<span class="fc" id="L722">        getLog().info(&quot;  Next version: &quot; + nextVersion);</span>
+<span class="fc" id="L746">        getLog().info(&quot;  Merged to main&quot;);</span>
+<span class="fc" id="L747">        getLog().info(&quot;  Next version: &quot; + nextVersion);</span>
 
-<span class="fc" id="L724">        ReleaseReport report = new ReleaseReport(ctx);</span>
-<span class="fc" id="L725">        report.reportCascade(false);</span>
+<span class="fc" id="L749">        ReleaseReport report = new ReleaseReport(ctx);</span>
+<span class="fc" id="L750">        report.reportCascade(false);</span>
 
-<span class="fc" id="L727">        return new GoalReportSpec(IkeGoal.RELEASE_PUBLISH,</span>
-<span class="fc" id="L728">                startDir.toPath(),</span>
-<span class="fc" id="L729">                report.build(false, oldVersion, releaseBranch,</span>
+<span class="fc" id="L752">        return new GoalReportSpec(IkeGoal.RELEASE_PUBLISH,</span>
+<span class="fc" id="L753">                startDir.toPath(),</span>
+<span class="fc" id="L754">                report.build(false, oldVersion, releaseBranch,</span>
                         projectId, releaseTimestamp,
                         nexusOutcome, centralOutcome,
-<span class="fc" id="L732">                        prep.foundationUpgrades()));</span>
+<span class="fc" id="L757">                        prep.foundationUpgrades()));</span>
     }
 
     /**
@@ -746,16 +771,16 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
         // supplies &quot;nexus&quot; under a real Maven run, but a direct Mojo
         // instantiation (tests) leaves the field null, so default in
         // code too rather than throwing on an unset value.
-<span class="pc bpc" id="L749" title="1 of 2 branches missed.">        String v = value == null ? &quot;&quot; : value.trim().toLowerCase(java.util.Locale.ROOT);</span>
-<span class="pc bpc" id="L750" title="1 of 2 branches missed.">        if (v.isEmpty()) {</span>
-<span class="fc" id="L751">            return ResolutionScope.NEXUS;</span>
+<span class="pc bpc" id="L774" title="1 of 2 branches missed.">        String v = value == null ? &quot;&quot; : value.trim().toLowerCase(java.util.Locale.ROOT);</span>
+<span class="pc bpc" id="L775" title="1 of 2 branches missed.">        if (v.isEmpty()) {</span>
+<span class="fc" id="L776">            return ResolutionScope.NEXUS;</span>
         }
-<span class="nc bnc" id="L753" title="All 2 branches missed.">        for (ResolutionScope s : ResolutionScope.values()) {</span>
-<span class="nc bnc" id="L754" title="All 2 branches missed.">            if (s.literalName().equals(v)) {</span>
-<span class="nc" id="L755">                return s;</span>
+<span class="nc bnc" id="L778" title="All 2 branches missed.">        for (ResolutionScope s : ResolutionScope.values()) {</span>
+<span class="nc bnc" id="L779" title="All 2 branches missed.">            if (s.literalName().equals(v)) {</span>
+<span class="nc" id="L780">                return s;</span>
             }
         }
-<span class="nc" id="L758">        throw new MojoException(&quot;Unrecognized ike.resolutionScope '&quot; + value</span>
+<span class="nc" id="L783">        throw new MojoException(&quot;Unrecognized ike.resolutionScope '&quot; + value</span>
                 + &quot;' — must be one of &quot; + ResolutionScope.NAME_LOCAL + &quot;, &quot;
                 + ResolutionScope.NAME_NEXUS + &quot;, &quot; + ResolutionScope.NAME_CENTRAL
                 + &quot; (#705).&quot;);
@@ -782,49 +807,49 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
      *            tree checked out at the {@code v&lt;version&gt;} release tag)
      */
     private void deployArtifacts(ReleaseContext ctx) {
-<span class="fc" id="L785">        File gitRoot = ctx.gitRoot();</span>
-<span class="fc" id="L786">        File mvnw = ctx.mvnw();</span>
+<span class="fc" id="L810">        File gitRoot = ctx.gitRoot();</span>
+<span class="fc" id="L811">        File mvnw = ctx.mvnw();</span>
         // ── Phase 1: Nexus ────────────────────────────────────────
-<span class="pc bpc" id="L788" title="1 of 2 branches missed.">        if (skipNexusDeploy) {</span>
-<span class="fc" id="L789">            getLog().warn(&quot;Skipping Nexus deploy &quot;</span>
+<span class="pc bpc" id="L813" title="1 of 2 branches missed.">        if (skipNexusDeploy) {</span>
+<span class="fc" id="L814">            getLog().warn(&quot;Skipping Nexus deploy &quot;</span>
                     + &quot;(ike.skipNexusDeploy=true). &quot;
                     + &quot;Release is incomplete for internal consumers.&quot;);
         } else {
-<span class="nc" id="L793">            nexusOutcome = new NexusPhase(ctx).execute();</span>
+<span class="nc" id="L818">            nexusOutcome = new NexusPhase(ctx).execute();</span>
         }
 
         // ── Phase 2: Maven Central (opt-in, best-effort) ─────────
-<span class="pc bpc" id="L797" title="1 of 2 branches missed.">        if (!publishToCentral) {</span>
-<span class="fc" id="L798">            return;</span>
+<span class="pc bpc" id="L822" title="1 of 2 branches missed.">        if (!publishToCentral) {</span>
+<span class="fc" id="L823">            return;</span>
         }
-<span class="nc bnc" id="L800" title="All 2 branches missed.">        if (skipCentralDeploy) {</span>
-<span class="nc" id="L801">            centralOutcome = centralOutcome.withSkipReason(&quot;explicit ike.skipCentralDeploy=true&quot;);</span>
-<span class="nc" id="L802">            getLog().warn(&quot;Skipping Maven Central deploy &quot;</span>
+<span class="nc bnc" id="L825" title="All 2 branches missed.">        if (skipCentralDeploy) {</span>
+<span class="nc" id="L826">            centralOutcome = centralOutcome.withSkipReason(&quot;explicit ike.skipCentralDeploy=true&quot;);</span>
+<span class="nc" id="L827">            getLog().warn(&quot;Skipping Maven Central deploy &quot;</span>
                     + &quot;(ike.skipCentralDeploy=true).&quot;);
-<span class="nc" id="L804">            return;</span>
+<span class="nc" id="L829">            return;</span>
         }
-<span class="nc" id="L806">        String missingCreds = missingCentralCredentials();</span>
-<span class="nc bnc" id="L807" title="All 2 branches missed.">        if (missingCreds != null) {</span>
-<span class="nc" id="L808">            centralOutcome = centralOutcome.withSkipReason(missingCreds);</span>
-<span class="nc" id="L809">            getLog().warn(&quot;Skipping Maven Central deploy: &quot;</span>
+<span class="nc" id="L831">        String missingCreds = missingCentralCredentials();</span>
+<span class="nc bnc" id="L832" title="All 2 branches missed.">        if (missingCreds != null) {</span>
+<span class="nc" id="L833">            centralOutcome = centralOutcome.withSkipReason(missingCreds);</span>
+<span class="nc" id="L834">            getLog().warn(&quot;Skipping Maven Central deploy: &quot;</span>
                     + missingCreds);
-<span class="nc" id="L811">            getLog().warn(&quot;  Nexus already has v&quot; + releaseVersion</span>
+<span class="nc" id="L836">            getLog().warn(&quot;  Nexus already has v&quot; + releaseVersion</span>
                     + &quot;; internal consumers are unblocked. To push &quot;
                     + &quot;to Central later: set the missing env var(s) &quot;
                     + &quot;(typically via `op run --env-file=~/.config/&quot;
-                    + &quot;ike/release.env`), check out v&quot; + releaseVersion
+<span class="nc" id="L840">                    + &quot;ike/release.env`), check out &quot; + tagStyle.tagFor(releaseVersion)</span>
                     + &quot;, and run `mvn jreleaser:deploy`.&quot;);
-<span class="nc" id="L817">            return;</span>
+<span class="nc" id="L842">            return;</span>
         }
-<span class="nc bnc" id="L819" title="All 2 branches missed.">        if (centralDeployAsync) {</span>
-<span class="nc" id="L820">            spawnCentralDeployAsync(ctx);</span>
+<span class="nc bnc" id="L844" title="All 2 branches missed.">        if (centralDeployAsync) {</span>
+<span class="nc" id="L845">            spawnCentralDeployAsync(ctx);</span>
         } else {
             // Phase 4 §1.1 — execute() returns a completed future; the
             // mojo joins immediately. Phase 5 forks this under a
             // StructuredTaskScope alongside FinalizePhase.
-<span class="nc" id="L825">            centralOutcome = new CentralPhase(ctx).execute().join();</span>
+<span class="nc" id="L850">            centralOutcome = new CentralPhase(ctx).execute().join();</span>
         }
-<span class="nc" id="L827">    }</span>
+<span class="nc" id="L852">    }</span>
 
     /**
      * Spawn the Maven Central deploy as a detached subprocess
@@ -845,102 +870,102 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
      * @param mvnw    the Maven wrapper executable
      */
     private void spawnCentralDeployAsync(ReleaseContext ctx) {
-<span class="nc" id="L848">        File gitRoot = ctx.gitRoot();</span>
-<span class="nc" id="L849">        File mvnw = ctx.mvnw();</span>
+<span class="nc" id="L873">        File gitRoot = ctx.gitRoot();</span>
+<span class="nc" id="L874">        File mvnw = ctx.mvnw();</span>
         Path sentinelDir = centralSentinelDir == null
-<span class="nc bnc" id="L851" title="All 4 branches missed.">                || centralSentinelDir.isBlank()</span>
-<span class="nc" id="L852">                        ? CentralDeploySentinel.DEFAULT_DIR</span>
-<span class="nc" id="L853">                        : Paths.get(centralSentinelDir);</span>
-<span class="nc" id="L854">        String artifactId = gitRoot.getName();</span>
-<span class="nc" id="L855">        centralOutcome = centralOutcome</span>
-<span class="nc" id="L856">                .withSentinelPath(CentralDeploySentinel</span>
-<span class="nc" id="L857">                        .resolvePath(sentinelDir, artifactId, releaseVersion))</span>
-<span class="nc" id="L858">                .withLogPath(sentinelDir.resolve(</span>
+<span class="nc bnc" id="L876" title="All 4 branches missed.">                || centralSentinelDir.isBlank()</span>
+<span class="nc" id="L877">                        ? CentralDeploySentinel.DEFAULT_DIR</span>
+<span class="nc" id="L878">                        : Paths.get(centralSentinelDir);</span>
+<span class="nc" id="L879">        String artifactId = gitRoot.getName();</span>
+<span class="nc" id="L880">        centralOutcome = centralOutcome</span>
+<span class="nc" id="L881">                .withSentinelPath(CentralDeploySentinel</span>
+<span class="nc" id="L882">                        .resolvePath(sentinelDir, artifactId, releaseVersion))</span>
+<span class="nc" id="L883">                .withLogPath(sentinelDir.resolve(</span>
                         artifactId + &quot;-&quot; + releaseVersion + &quot;.log&quot;));
 
         try {
-<span class="nc" id="L862">            Files.createDirectories(sentinelDir);</span>
-<span class="nc" id="L863">        } catch (IOException e) {</span>
-<span class="nc" id="L864">            throw new MojoException(&quot;Could not create sentinel dir &quot;</span>
-<span class="nc" id="L865">                    + sentinelDir + &quot;: &quot; + e.getMessage(), e);</span>
-<span class="nc" id="L866">        }</span>
+<span class="nc" id="L887">            Files.createDirectories(sentinelDir);</span>
+<span class="nc" id="L888">        } catch (IOException e) {</span>
+<span class="nc" id="L889">            throw new MojoException(&quot;Could not create sentinel dir &quot;</span>
+<span class="nc" id="L890">                    + sentinelDir + &quot;: &quot; + e.getMessage(), e);</span>
+<span class="nc" id="L891">        }</span>
 
         // Write initial PENDING sentinel before the subprocess starts.
         // The subprocess updates it to SUCCESS/FAILURE on completion;
         // if the subprocess never starts (spawn failure below), the
         // PENDING record is replaced with FAILURE before this method
         // throws.
-<span class="nc" id="L873">        Instant now = Instant.now();</span>
-<span class="nc" id="L874">        CentralDeploySentinel pending = CentralDeploySentinel.builder()</span>
-<span class="nc" id="L875">                .state(CentralDeploySentinel.State.PENDING)</span>
-<span class="nc" id="L876">                .artifactId(artifactId)</span>
-<span class="nc" id="L877">                .version(releaseVersion)</span>
-<span class="nc" id="L878">                .started(now)</span>
-<span class="nc" id="L879">                .attempts(0)</span>
-<span class="nc" id="L880">                .maxAttempts(centralDeployMaxAttempts)</span>
-<span class="nc" id="L881">                .logFile(centralOutcome.logPath())</span>
-<span class="nc" id="L882">                .path(centralOutcome.sentinelPath())</span>
-<span class="nc" id="L883">                .build();</span>
-<span class="nc" id="L884">        pending.write();</span>
+<span class="nc" id="L898">        Instant now = Instant.now();</span>
+<span class="nc" id="L899">        CentralDeploySentinel pending = CentralDeploySentinel.builder()</span>
+<span class="nc" id="L900">                .state(CentralDeploySentinel.State.PENDING)</span>
+<span class="nc" id="L901">                .artifactId(artifactId)</span>
+<span class="nc" id="L902">                .version(releaseVersion)</span>
+<span class="nc" id="L903">                .started(now)</span>
+<span class="nc" id="L904">                .attempts(0)</span>
+<span class="nc" id="L905">                .maxAttempts(centralDeployMaxAttempts)</span>
+<span class="nc" id="L906">                .logFile(centralOutcome.logPath())</span>
+<span class="nc" id="L907">                .path(centralOutcome.sentinelPath())</span>
+<span class="nc" id="L908">                .build();</span>
+<span class="nc" id="L909">        pending.write();</span>
 
-<span class="nc" id="L886">        int[] backoff = RetrySchedule.parseSeconds(</span>
+<span class="nc" id="L911">        int[] backoff = RetrySchedule.parseSeconds(</span>
                 &quot;ike.deploy.central.backoffSeconds&quot;,
                 centralDeployBackoffSeconds);
-<span class="nc" id="L889">        Path scriptPath = sentinelDir.resolve(</span>
+<span class="nc" id="L914">        Path scriptPath = sentinelDir.resolve(</span>
                 artifactId + &quot;-&quot; + releaseVersion + &quot;.sh&quot;);
-<span class="nc" id="L891">        String centralStageGoal = ownPluginCoordinates()</span>
+<span class="nc" id="L916">        String centralStageGoal = ownPluginCoordinates()</span>
                 + &quot;:&quot; + IkeGoal.NAME_CENTRAL_STAGE;
-<span class="nc" id="L893">        String script = renderRetryScript(</span>
-<span class="nc" id="L894">                gitRoot.toPath(), mvnw.toPath(), ctx.childMaven().arguments(),</span>
-<span class="nc" id="L895">                centralOutcome.sentinelPath(), centralOutcome.logPath(),</span>
+<span class="nc" id="L918">        String script = renderRetryScript(</span>
+<span class="nc" id="L919">                gitRoot.toPath(), mvnw.toPath(), ctx.childMaven().arguments(),</span>
+<span class="nc" id="L920">                centralOutcome.sentinelPath(), centralOutcome.logPath(),</span>
                 artifactId, releaseVersion, centralStageGoal,
                 centralDeployMaxAttempts, backoff, now);
         try {
-<span class="nc" id="L899">            Files.writeString(scriptPath, script);</span>
-<span class="nc" id="L900">            scriptPath.toFile().setExecutable(true);</span>
-<span class="nc" id="L901">        } catch (IOException e) {</span>
-<span class="nc" id="L902">            markAsyncSpawnFailure(pending,</span>
-<span class="nc" id="L903">                    &quot;Could not write retry script: &quot; + e.getMessage());</span>
-<span class="nc" id="L904">            throw new MojoException(&quot;Could not write Central deploy &quot;</span>
+<span class="nc" id="L924">            Files.writeString(scriptPath, script);</span>
+<span class="nc" id="L925">            scriptPath.toFile().setExecutable(true);</span>
+<span class="nc" id="L926">        } catch (IOException e) {</span>
+<span class="nc" id="L927">            markAsyncSpawnFailure(pending,</span>
+<span class="nc" id="L928">                    &quot;Could not write retry script: &quot; + e.getMessage());</span>
+<span class="nc" id="L929">            throw new MojoException(&quot;Could not write Central deploy &quot;</span>
                     + &quot;retry script &quot; + scriptPath + &quot;: &quot;
-<span class="nc" id="L906">                    + e.getMessage(), e);</span>
-<span class="nc" id="L907">        }</span>
+<span class="nc" id="L931">                    + e.getMessage(), e);</span>
+<span class="nc" id="L932">        }</span>
 
         // Detach: `bash -c &quot;nohup &lt;script&gt; &lt; /dev/null &gt; /dev/null
         // 2&gt;&amp;1 &amp;&quot;`. The outer bash forks the script into the
         // background, immune to SIGHUP, and exits in microseconds.
         // Inherited env (JRELEASER_*, PATH, etc.) propagates to the
         // script. The script writes its own log via $LOG.
-<span class="nc" id="L914">        String spawnCommand = &quot;nohup '&quot; + scriptPath + &quot;' &quot;</span>
+<span class="nc" id="L939">        String spawnCommand = &quot;nohup '&quot; + scriptPath + &quot;' &quot;</span>
                 + &quot;&lt; /dev/null &gt; /dev/null 2&gt;&amp;1 &amp;&quot;;
-<span class="nc" id="L916">        ProcessBuilder pb = new ProcessBuilder(&quot;bash&quot;, &quot;-c&quot;, spawnCommand);</span>
-<span class="nc" id="L917">        pb.directory(gitRoot);</span>
+<span class="nc" id="L941">        ProcessBuilder pb = new ProcessBuilder(&quot;bash&quot;, &quot;-c&quot;, spawnCommand);</span>
+<span class="nc" id="L942">        pb.directory(gitRoot);</span>
         try {
-<span class="nc" id="L919">            Process p = pb.start();</span>
-<span class="nc" id="L920">            int exit = p.waitFor();</span>
-<span class="nc bnc" id="L921" title="All 2 branches missed.">            if (exit != 0) {</span>
-<span class="nc" id="L922">                markAsyncSpawnFailure(pending,</span>
+<span class="nc" id="L944">            Process p = pb.start();</span>
+<span class="nc" id="L945">            int exit = p.waitFor();</span>
+<span class="nc bnc" id="L946" title="All 2 branches missed.">            if (exit != 0) {</span>
+<span class="nc" id="L947">                markAsyncSpawnFailure(pending,</span>
                         &quot;bash forker exited &quot; + exit);
-<span class="nc" id="L924">                throw new MojoException(&quot;Could not spawn detached &quot;</span>
+<span class="nc" id="L949">                throw new MojoException(&quot;Could not spawn detached &quot;</span>
                         + &quot;Central deploy: bash exited &quot; + exit);
             }
-<span class="nc" id="L927">        } catch (IOException | InterruptedException e) {</span>
-<span class="nc bnc" id="L928" title="All 2 branches missed.">            if (e instanceof InterruptedException) {</span>
-<span class="nc" id="L929">                Thread.currentThread().interrupt();</span>
+<span class="nc" id="L952">        } catch (IOException | InterruptedException e) {</span>
+<span class="nc bnc" id="L953" title="All 2 branches missed.">            if (e instanceof InterruptedException) {</span>
+<span class="nc" id="L954">                Thread.currentThread().interrupt();</span>
             }
-<span class="nc" id="L931">            markAsyncSpawnFailure(pending,</span>
-<span class="nc" id="L932">                    &quot;Spawn failed: &quot; + e.getMessage());</span>
-<span class="nc" id="L933">            throw new MojoException(&quot;Could not spawn detached &quot;</span>
-<span class="nc" id="L934">                    + &quot;Central deploy: &quot; + e.getMessage(), e);</span>
-<span class="nc" id="L935">        }</span>
+<span class="nc" id="L956">            markAsyncSpawnFailure(pending,</span>
+<span class="nc" id="L957">                    &quot;Spawn failed: &quot; + e.getMessage());</span>
+<span class="nc" id="L958">            throw new MojoException(&quot;Could not spawn detached &quot;</span>
+<span class="nc" id="L959">                    + &quot;Central deploy: &quot; + e.getMessage(), e);</span>
+<span class="nc" id="L960">        }</span>
 
-<span class="nc" id="L937">        centralOutcome = centralOutcome.withAsyncSpawned(true);</span>
-<span class="nc" id="L938">        getLog().info(&quot;Spawned async Maven Central deploy &quot;</span>
+<span class="nc" id="L962">        centralOutcome = centralOutcome.withAsyncSpawned(true);</span>
+<span class="nc" id="L963">        getLog().info(&quot;Spawned async Maven Central deploy &quot;</span>
                 + &quot;(IKE-Network/ike-issues#484).&quot;);
-<span class="nc" id="L940">        getLog().info(&quot;  Sentinel: &quot; + centralOutcome.sentinelPath());</span>
-<span class="nc" id="L941">        getLog().info(&quot;  Log:      &quot; + centralOutcome.logPath());</span>
-<span class="nc" id="L942">        getLog().info(&quot;  Track:    mvn &quot; + IkeGoal.CENTRAL_STATUS.qualified());</span>
-<span class="nc" id="L943">    }</span>
+<span class="nc" id="L965">        getLog().info(&quot;  Sentinel: &quot; + centralOutcome.sentinelPath());</span>
+<span class="nc" id="L966">        getLog().info(&quot;  Log:      &quot; + centralOutcome.logPath());</span>
+<span class="nc" id="L967">        getLog().info(&quot;  Track:    mvn &quot; + IkeGoal.CENTRAL_STATUS.qualified());</span>
+<span class="nc" id="L968">    }</span>
 
     /**
      * Rewrite a {@code PENDING} sentinel to {@code FAILURE} when
@@ -954,18 +979,18 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
     private void markAsyncSpawnFailure(CentralDeploySentinel pending,
                                         String reason) {
         try {
-<span class="nc" id="L957">            pending.toBuilder()</span>
-<span class="nc" id="L958">                    .state(CentralDeploySentinel.State.FAILURE)</span>
-<span class="nc" id="L959">                    .finished(Instant.now())</span>
-<span class="nc" id="L960">                    .lastError(reason)</span>
-<span class="nc" id="L961">                    .build()</span>
-<span class="nc" id="L962">                    .write();</span>
-<span class="nc" id="L963">        } catch (RuntimeException ignored) {</span>
+<span class="nc" id="L982">            pending.toBuilder()</span>
+<span class="nc" id="L983">                    .state(CentralDeploySentinel.State.FAILURE)</span>
+<span class="nc" id="L984">                    .finished(Instant.now())</span>
+<span class="nc" id="L985">                    .lastError(reason)</span>
+<span class="nc" id="L986">                    .build()</span>
+<span class="nc" id="L987">                    .write();</span>
+<span class="nc" id="L988">        } catch (RuntimeException ignored) {</span>
             // Best-effort cleanup — surface the original failure
             // upstream rather than masking it with a sentinel-write
             // error.
-<span class="nc" id="L967">        }</span>
-<span class="nc" id="L968">    }</span>
+<span class="nc" id="L992">        }</span>
+<span class="nc" id="L993">    }</span>
 
     /**
      * One argument as a POSIX shell word: single-quoted, with any
@@ -975,7 +1000,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
      * @return the quoted word
      */
     static String shellQuote(String argument) {
-<span class="fc" id="L978">        return &quot;'&quot; + argument.replace(&quot;'&quot;, &quot;'\\''&quot;) + &quot;'&quot;;</span>
+<span class="fc" id="L1003">        return &quot;'&quot; + argument.replace(&quot;'&quot;, &quot;'\\''&quot;) + &quot;'&quot;;</span>
     }
 
     /**
@@ -1041,18 +1066,18 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                                      String centralStageGoal,
                                      int maxAttempts, int[] backoff,
                                      Instant started) {
-<span class="fc" id="L1044">        StringBuilder backoffArr = new StringBuilder();</span>
-<span class="fc bfc" id="L1045" title="All 2 branches covered.">        for (int i = 0; i &lt; backoff.length; i++) {</span>
-<span class="fc bfc" id="L1046" title="All 2 branches covered.">            if (i &gt; 0) backoffArr.append(' ');</span>
-<span class="fc" id="L1047">            backoffArr.append(backoff[i]);</span>
+<span class="fc" id="L1069">        StringBuilder backoffArr = new StringBuilder();</span>
+<span class="fc bfc" id="L1070" title="All 2 branches covered.">        for (int i = 0; i &lt; backoff.length; i++) {</span>
+<span class="fc bfc" id="L1071" title="All 2 branches covered.">            if (i &gt; 0) backoffArr.append(' ');</span>
+<span class="fc" id="L1072">            backoffArr.append(backoff[i]);</span>
         }
-<span class="fc" id="L1049">        String mvnwArgsArr = mvnwArgs.stream()</span>
-<span class="fc" id="L1050">                .map(ReleaseDraftMojo::shellQuote)</span>
-<span class="fc" id="L1051">                .collect(Collectors.joining(&quot; &quot;));</span>
+<span class="fc" id="L1074">        String mvnwArgsArr = mvnwArgs.stream()</span>
+<span class="fc" id="L1075">                .map(ReleaseDraftMojo::shellQuote)</span>
+<span class="fc" id="L1076">                .collect(Collectors.joining(&quot; &quot;));</span>
         // The script is intentionally explicit (no Maven helpers) so a
         // human can read it, run it directly to debug, or copy the
         // jreleaser:deploy line for a manual retry.
-<span class="fc" id="L1055">        return &quot;&quot;&quot;</span>
+<span class="fc" id="L1080">        return &quot;&quot;&quot;</span>
                 #!/bin/bash
                 # ike:release-publish Central deploy retry wrapper
                 # (IKE-Network/ike-issues#484). Generated %s.
@@ -1218,16 +1243,16 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 write_sentinel &quot;FAILURE&quot; &quot;lastError=exhausted $MAX_ATTEMPTS cycles; see $LOG&quot;
                 echo &quot;[$(date)] FAILURE after $ATTEMPTS cycles&quot; &gt;&gt; &quot;$LOG&quot;
                 exit 1
-<span class="fc" id="L1221">                &quot;&quot;&quot;.formatted(</span>
-<span class="fc" id="L1222">                    started.toString(),</span>
-<span class="fc" id="L1223">                    artifactId, version, started.toString(),</span>
-<span class="fc" id="L1224">                    sentinel.toAbsolutePath(),</span>
-<span class="fc" id="L1225">                    log.toAbsolutePath(),</span>
-<span class="fc" id="L1226">                    gitRoot.toAbsolutePath(),</span>
-<span class="fc" id="L1227">                    mvnw.toAbsolutePath(),</span>
+<span class="fc" id="L1246">                &quot;&quot;&quot;.formatted(</span>
+<span class="fc" id="L1247">                    started.toString(),</span>
+<span class="fc" id="L1248">                    artifactId, version, started.toString(),</span>
+<span class="fc" id="L1249">                    sentinel.toAbsolutePath(),</span>
+<span class="fc" id="L1250">                    log.toAbsolutePath(),</span>
+<span class="fc" id="L1251">                    gitRoot.toAbsolutePath(),</span>
+<span class="fc" id="L1252">                    mvnw.toAbsolutePath(),</span>
                     mvnwArgsArr,
                     centralStageGoal,
-<span class="fc" id="L1230">                    maxAttempts, backoffArr);</span>
+<span class="fc" id="L1255">                    maxAttempts, backoffArr);</span>
     }
 
     /**
@@ -1246,29 +1271,29 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
      *         instead
      */
     static String ownPluginCoordinates() {
-<span class="nc" id="L1249">        String resource = &quot;/META-INF/maven/network.ike.tooling/&quot;</span>
+<span class="nc" id="L1274">        String resource = &quot;/META-INF/maven/network.ike.tooling/&quot;</span>
                 + &quot;ike-maven-plugin/pom.properties&quot;;
-<span class="nc" id="L1251">        try (InputStream in = ReleaseDraftMojo.class</span>
-<span class="nc" id="L1252">                .getResourceAsStream(resource)) {</span>
-<span class="nc bnc" id="L1253" title="All 2 branches missed.">            if (in == null) {</span>
-<span class="nc" id="L1254">                throw new MojoException(&quot;Plugin descriptor &quot; + resource</span>
+<span class="nc" id="L1276">        try (InputStream in = ReleaseDraftMojo.class</span>
+<span class="nc" id="L1277">                .getResourceAsStream(resource)) {</span>
+<span class="nc bnc" id="L1278" title="All 2 branches missed.">            if (in == null) {</span>
+<span class="nc" id="L1279">                throw new MojoException(&quot;Plugin descriptor &quot; + resource</span>
                         + &quot; not found on the plugin classpath — cannot &quot;
                         + &quot;render a version-pinned central-stage &quot;
                         + &quot;invocation (IKE-Network/ike-issues#966)&quot;);
             }
-<span class="nc" id="L1259">            Properties props = new Properties();</span>
-<span class="nc" id="L1260">            props.load(in);</span>
-<span class="nc" id="L1261">            String groupId = props.getProperty(&quot;groupId&quot;);</span>
-<span class="nc" id="L1262">            String artifactId = props.getProperty(&quot;artifactId&quot;);</span>
-<span class="nc" id="L1263">            String version = props.getProperty(&quot;version&quot;);</span>
-<span class="nc bnc" id="L1264" title="All 6 branches missed.">            if (groupId == null || artifactId == null || version == null) {</span>
-<span class="nc" id="L1265">                throw new MojoException(&quot;Plugin descriptor &quot; + resource</span>
+<span class="nc" id="L1284">            Properties props = new Properties();</span>
+<span class="nc" id="L1285">            props.load(in);</span>
+<span class="nc" id="L1286">            String groupId = props.getProperty(&quot;groupId&quot;);</span>
+<span class="nc" id="L1287">            String artifactId = props.getProperty(&quot;artifactId&quot;);</span>
+<span class="nc" id="L1288">            String version = props.getProperty(&quot;version&quot;);</span>
+<span class="nc bnc" id="L1289" title="All 6 branches missed.">            if (groupId == null || artifactId == null || version == null) {</span>
+<span class="nc" id="L1290">                throw new MojoException(&quot;Plugin descriptor &quot; + resource</span>
                         + &quot; is missing groupId/artifactId/version&quot;);
             }
-<span class="nc" id="L1268">            return groupId + &quot;:&quot; + artifactId + &quot;:&quot; + version;</span>
-<span class="nc" id="L1269">        } catch (IOException e) {</span>
-<span class="nc" id="L1270">            throw new MojoException(&quot;Could not read plugin descriptor &quot;</span>
-<span class="nc" id="L1271">                    + resource + &quot;: &quot; + e.getMessage(), e);</span>
+<span class="nc" id="L1293">            return groupId + &quot;:&quot; + artifactId + &quot;:&quot; + version;</span>
+<span class="nc" id="L1294">        } catch (IOException e) {</span>
+<span class="nc" id="L1295">            throw new MojoException(&quot;Could not read plugin descriptor &quot;</span>
+<span class="nc" id="L1296">                    + resource + &quot;: &quot; + e.getMessage(), e);</span>
         }
     }
 
@@ -1287,21 +1312,21 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
      *         required env vars are set
      */
     private String missingCentralCredentials() {
-<span class="nc" id="L1290">        List&lt;String&gt; missing = new ArrayList&lt;&gt;();</span>
-<span class="nc" id="L1291">        String[] required = {</span>
+<span class="nc" id="L1315">        List&lt;String&gt; missing = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L1316">        String[] required = {</span>
                 &quot;JRELEASER_DEPLOY_MAVEN_MAVENCENTRAL_USERNAME&quot;,
                 &quot;JRELEASER_DEPLOY_MAVEN_MAVENCENTRAL_PASSWORD&quot;
         };
-<span class="nc bnc" id="L1295" title="All 2 branches missed.">        for (String name : required) {</span>
-<span class="nc" id="L1296">            String value = System.getenv(name);</span>
-<span class="nc bnc" id="L1297" title="All 4 branches missed.">            if (value == null || value.isBlank()) {</span>
-<span class="nc" id="L1298">                missing.add(name);</span>
+<span class="nc bnc" id="L1320" title="All 2 branches missed.">        for (String name : required) {</span>
+<span class="nc" id="L1321">            String value = System.getenv(name);</span>
+<span class="nc bnc" id="L1322" title="All 4 branches missed.">            if (value == null || value.isBlank()) {</span>
+<span class="nc" id="L1323">                missing.add(name);</span>
             }
         }
-<span class="nc bnc" id="L1301" title="All 2 branches missed.">        if (missing.isEmpty()) {</span>
-<span class="nc" id="L1302">            return null;</span>
+<span class="nc bnc" id="L1326" title="All 2 branches missed.">        if (missing.isEmpty()) {</span>
+<span class="nc" id="L1327">            return null;</span>
         }
-<span class="nc" id="L1304">        return &quot;missing env var(s) &quot; + String.join(&quot;, &quot;, missing);</span>
+<span class="nc" id="L1329">        return &quot;missing env var(s) &quot; + String.join(&quot;, &quot;, missing);</span>
     }
 
 
@@ -1310,37 +1335,37 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
     private void logAudit(ReleaseContext ctx, String branch,
                           String releaseBranch, String oldVersion,
                           String projectId) throws MojoException {
-<span class="fc" id="L1313">        File gitRoot = ctx.gitRoot();</span>
-<span class="fc" id="L1314">        File mvnw = ctx.mvnw();</span>
-<span class="fc" id="L1315">        String gitCommit = ReleaseSupport.execCapture(gitRoot,</span>
+<span class="fc" id="L1338">        File gitRoot = ctx.gitRoot();</span>
+<span class="fc" id="L1339">        File mvnw = ctx.mvnw();</span>
+<span class="fc" id="L1340">        String gitCommit = ReleaseSupport.execCapture(gitRoot,</span>
                 &quot;git&quot;, &quot;rev-parse&quot;, &quot;--short&quot;, &quot;HEAD&quot;);
-<span class="fc" id="L1317">        String mavenVersion = ReleaseSupport.execCapture(gitRoot,</span>
-<span class="fc" id="L1318">                mvnw.getAbsolutePath(), &quot;--version&quot;);</span>
-<span class="fc" id="L1319">        String javaVersion = System.getProperty(&quot;java.version&quot;, &quot;unknown&quot;);</span>
+<span class="fc" id="L1342">        String mavenVersion = ReleaseSupport.execCapture(gitRoot,</span>
+<span class="fc" id="L1343">                mvnw.getAbsolutePath(), &quot;--version&quot;);</span>
+<span class="fc" id="L1344">        String javaVersion = System.getProperty(&quot;java.version&quot;, &quot;unknown&quot;);</span>
 
-<span class="fc" id="L1321">        getLog().info(&quot;&quot;);</span>
-<span class="fc" id="L1322">        getLog().info(&quot;RELEASE PARAMETERS&quot;);</span>
-<span class="fc" id="L1323">        getLog().info(&quot;  Version:        &quot; + oldVersion + &quot; -&gt; &quot; + releaseVersion);</span>
-<span class="fc" id="L1324">        getLog().info(&quot;  Next version:   &quot; + nextVersion);</span>
-<span class="fc" id="L1325">        getLog().info(&quot;  Source branch:  &quot; + branch);</span>
-<span class="fc" id="L1326">        getLog().info(&quot;  Release branch: &quot; + releaseBranch);</span>
-<span class="fc" id="L1327">        getLog().info(&quot;  Tag:            v&quot; + releaseVersion);</span>
-<span class="fc" id="L1328">        getLog().info(&quot;  Project:        &quot; + projectId);</span>
-<span class="fc" id="L1329">        getLog().info(&quot;  Publish site:   &quot; + publishSite);</span>
-<span class="fc" id="L1330">        getLog().info(&quot;  Skip verify:    &quot; + skipVerify);</span>
-<span class="fc" id="L1331">        getLog().info(&quot;  Publish:           &quot;+ publish);</span>
-<span class="fc" id="L1332">        getLog().info(&quot;&quot;);</span>
-<span class="fc" id="L1333">        getLog().info(&quot;BUILD ENVIRONMENT&quot;);</span>
-<span class="fc" id="L1334">        getLog().info(&quot;  Date:           &quot; + Instant.now());</span>
-<span class="fc" id="L1335">        getLog().info(&quot;  User:           &quot; + System.getProperty(&quot;user.name&quot;, &quot;unknown&quot;));</span>
-<span class="fc" id="L1336">        getLog().info(&quot;  Git commit:     &quot; + gitCommit);</span>
-<span class="fc" id="L1337">        getLog().info(&quot;  Git root:       &quot; + gitRoot.getAbsolutePath());</span>
-<span class="fc" id="L1338">        getLog().info(&quot;  Maven:          &quot; + mavenVersion.lines().findFirst().orElse(&quot;unknown&quot;));</span>
-<span class="fc" id="L1339">        getLog().info(&quot;  Java version:   &quot; + javaVersion);</span>
-<span class="fc" id="L1340">        getLog().info(&quot;  OS:             &quot; + System.getProperty(&quot;os.name&quot;) + &quot; &quot; +</span>
-<span class="fc" id="L1341">                System.getProperty(&quot;os.arch&quot;));</span>
-<span class="fc" id="L1342">        getLog().info(&quot;&quot;);</span>
-<span class="fc" id="L1343">    }</span>
+<span class="fc" id="L1346">        getLog().info(&quot;&quot;);</span>
+<span class="fc" id="L1347">        getLog().info(&quot;RELEASE PARAMETERS&quot;);</span>
+<span class="fc" id="L1348">        getLog().info(&quot;  Version:        &quot; + oldVersion + &quot; -&gt; &quot; + releaseVersion);</span>
+<span class="fc" id="L1349">        getLog().info(&quot;  Next version:   &quot; + nextVersion);</span>
+<span class="fc" id="L1350">        getLog().info(&quot;  Source branch:  &quot; + branch);</span>
+<span class="fc" id="L1351">        getLog().info(&quot;  Release branch: &quot; + releaseBranch);</span>
+<span class="fc" id="L1352">        getLog().info(&quot;  Tag:            &quot; + tagStyle.tagFor(releaseVersion));</span>
+<span class="fc" id="L1353">        getLog().info(&quot;  Project:        &quot; + projectId);</span>
+<span class="fc" id="L1354">        getLog().info(&quot;  Publish site:   &quot; + publishSite);</span>
+<span class="fc" id="L1355">        getLog().info(&quot;  Skip verify:    &quot; + skipVerify);</span>
+<span class="fc" id="L1356">        getLog().info(&quot;  Publish:           &quot;+ publish);</span>
+<span class="fc" id="L1357">        getLog().info(&quot;&quot;);</span>
+<span class="fc" id="L1358">        getLog().info(&quot;BUILD ENVIRONMENT&quot;);</span>
+<span class="fc" id="L1359">        getLog().info(&quot;  Date:           &quot; + Instant.now());</span>
+<span class="fc" id="L1360">        getLog().info(&quot;  User:           &quot; + System.getProperty(&quot;user.name&quot;, &quot;unknown&quot;));</span>
+<span class="fc" id="L1361">        getLog().info(&quot;  Git commit:     &quot; + gitCommit);</span>
+<span class="fc" id="L1362">        getLog().info(&quot;  Git root:       &quot; + gitRoot.getAbsolutePath());</span>
+<span class="fc" id="L1363">        getLog().info(&quot;  Maven:          &quot; + mavenVersion.lines().findFirst().orElse(&quot;unknown&quot;));</span>
+<span class="fc" id="L1364">        getLog().info(&quot;  Java version:   &quot; + javaVersion);</span>
+<span class="fc" id="L1365">        getLog().info(&quot;  OS:             &quot; + System.getProperty(&quot;os.name&quot;) + &quot; &quot; +</span>
+<span class="fc" id="L1366">                System.getProperty(&quot;os.arch&quot;));</span>
+<span class="fc" id="L1367">        getLog().info(&quot;&quot;);</span>
+<span class="fc" id="L1368">    }</span>
 
     /**
      * Result of {@link #deploySiteAndPublish}: tracks gh-pages publish
@@ -1351,7 +1376,7 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
      *                         succeeded or was skipped;
      *                         {@code false} if attempted and failed
      */
-<span class="nc" id="L1354">    private record SiteDeployResult(boolean ghPagesPublished) { }</span>
+<span class="nc" id="L1379">    private record SiteDeployResult(boolean ghPagesPublished) { }</span>
 
     /**
      * Deploy the staged site and publish to GitHub Pages.
@@ -1369,25 +1394,25 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
     private SiteDeployResult deploySiteAndPublish(ReleaseContext ctx,
                                           String projectId, String version)
             throws MojoException {
-<span class="nc" id="L1372">        File gitRoot = ctx.gitRoot();</span>
-<span class="nc" id="L1373">        File mvnw = ctx.mvnw();</span>
-<span class="nc bnc" id="L1374" title="All 2 branches missed.">        boolean ghPagesPublished = !publishSite;  // skipped == &quot;no failure to report&quot;</span>
+<span class="nc" id="L1397">        File gitRoot = ctx.gitRoot();</span>
+<span class="nc" id="L1398">        File mvnw = ctx.mvnw();</span>
+<span class="nc bnc" id="L1399" title="All 2 branches missed.">        boolean ghPagesPublished = !publishSite;  // skipped == &quot;no failure to report&quot;</span>
 
         // Publish to GitHub Pages. Pre-#304 this came before the
         // scpexe site:deploy step (so the deploy's staging-mirror
         // wouldn't corrupt target/staging/, per ike-issues#312); now
         // it's the only publish target.
-<span class="nc bnc" id="L1380" title="All 2 branches missed.">        if (publishSite) {</span>
-<span class="nc" id="L1381">            String remoteUrl = ReleaseSupport.getRemoteUrl(gitRoot, &quot;origin&quot;);</span>
-<span class="nc bnc" id="L1382" title="All 2 branches missed.">            if (remoteUrl == null) {</span>
-<span class="nc" id="L1383">                getLog().info(&quot;  Skipping gh-pages publish &quot;</span>
+<span class="nc bnc" id="L1405" title="All 2 branches missed.">        if (publishSite) {</span>
+<span class="nc" id="L1406">            String remoteUrl = ReleaseSupport.getRemoteUrl(gitRoot, &quot;origin&quot;);</span>
+<span class="nc bnc" id="L1407" title="All 2 branches missed.">            if (remoteUrl == null) {</span>
+<span class="nc" id="L1408">                getLog().info(&quot;  Skipping gh-pages publish &quot;</span>
                         + &quot;(no 'origin' remote)&quot;);
-<span class="nc" id="L1385">                ghPagesPublished = true;  // intentionally skipped, not failed</span>
+<span class="nc" id="L1410">                ghPagesPublished = true;  // intentionally skipped, not failed</span>
             } else {
-<span class="nc" id="L1387">                Path stagingDir = gitRoot.toPath()</span>
-<span class="nc" id="L1388">                        .resolve(&quot;target&quot;).resolve(&quot;staging&quot;);</span>
-<span class="nc" id="L1389">                Path siteDir = gitRoot.toPath()</span>
-<span class="nc" id="L1390">                        .resolve(&quot;target&quot;).resolve(&quot;site&quot;);</span>
+<span class="nc" id="L1412">                Path stagingDir = gitRoot.toPath()</span>
+<span class="nc" id="L1413">                        .resolve(&quot;target&quot;).resolve(&quot;staging&quot;);</span>
+<span class="nc" id="L1414">                Path siteDir = gitRoot.toPath()</span>
+<span class="nc" id="L1415">                        .resolve(&quot;target&quot;).resolve(&quot;site&quot;);</span>
 
                 // Empty-staging fallback (ike-issues#334). mvn site:stage
                 // is a no-op for single-module projects (it's designed
@@ -1398,59 +1423,59 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
                 // gh-pages tree, producing a .nojekyll-only branch and
                 // a 404 at https://ike.network/&lt;projectId&gt;/. This block
                 // detects that case and substitutes target/site/.
-<span class="nc" id="L1401">                Path publishSource = stagingDir;</span>
+<span class="nc" id="L1426">                Path publishSource = stagingDir;</span>
                 try {
-<span class="nc bnc" id="L1403" title="All 2 branches missed.">                    if (Files.isDirectory(stagingDir)</span>
-<span class="nc bnc" id="L1404" title="All 2 branches missed.">                            &amp;&amp; ReleaseSupport.isEmptyDirectory(stagingDir)</span>
-<span class="nc bnc" id="L1405" title="All 2 branches missed.">                            &amp;&amp; Files.isDirectory(siteDir)</span>
-<span class="nc bnc" id="L1406" title="All 2 branches missed.">                            &amp;&amp; !ReleaseSupport.isEmptyDirectory(siteDir)) {</span>
-<span class="nc" id="L1407">                        getLog().info(&quot;  target/staging/ is empty — &quot;</span>
+<span class="nc bnc" id="L1428" title="All 2 branches missed.">                    if (Files.isDirectory(stagingDir)</span>
+<span class="nc bnc" id="L1429" title="All 2 branches missed.">                            &amp;&amp; ReleaseSupport.isEmptyDirectory(stagingDir)</span>
+<span class="nc bnc" id="L1430" title="All 2 branches missed.">                            &amp;&amp; Files.isDirectory(siteDir)</span>
+<span class="nc bnc" id="L1431" title="All 2 branches missed.">                            &amp;&amp; !ReleaseSupport.isEmptyDirectory(siteDir)) {</span>
+<span class="nc" id="L1432">                        getLog().info(&quot;  target/staging/ is empty — &quot;</span>
                                 + &quot;publishing target/site/ instead &quot;
                                 + &quot;(single-module project; site:stage &quot;
                                 + &quot;has no children to aggregate). &quot;
                                 + &quot;ike-issues#334.&quot;);
-<span class="nc" id="L1412">                        publishSource = siteDir;</span>
+<span class="nc" id="L1437">                        publishSource = siteDir;</span>
                     }
-<span class="nc" id="L1414">                } catch (MojoException emptyCheckFailed) {</span>
+<span class="nc" id="L1439">                } catch (MojoException emptyCheckFailed) {</span>
                     // Fall through with stagingDir; the publish call
                     // will produce a clearer error.
-<span class="nc" id="L1417">                    getLog().debug(&quot;  Could not inspect staging/site &quot;</span>
-<span class="nc" id="L1418">                            + &quot;directories: &quot; + emptyCheckFailed.getMessage());</span>
-<span class="nc" id="L1419">                }</span>
+<span class="nc" id="L1442">                    getLog().debug(&quot;  Could not inspect staging/site &quot;</span>
+<span class="nc" id="L1443">                            + &quot;directories: &quot; + emptyCheckFailed.getMessage());</span>
+<span class="nc" id="L1444">                }</span>
 
                 try {
-<span class="nc" id="L1422">                    ReleaseSupport.publishProjectSiteToGhPages(</span>
-<span class="nc" id="L1423">                            publishSource, remoteUrl, getLog(),</span>
+<span class="nc" id="L1447">                    ReleaseSupport.publishProjectSiteToGhPages(</span>
+<span class="nc" id="L1448">                            publishSource, remoteUrl, getLog(),</span>
                             projectId, version);
-<span class="nc" id="L1425">                    ghPagesPublished = true;</span>
-<span class="nc" id="L1426">                } catch (MojoException e) {</span>
+<span class="nc" id="L1450">                    ghPagesPublished = true;</span>
+<span class="nc" id="L1451">                } catch (MojoException e) {</span>
                     // Log the full cause chain — earlier behavior dropped
                     // it, leaving only the wrapper message visible.
                     // ike-issues#329.
-<span class="nc" id="L1430">                    getLog().warn(&quot;  ⚠ gh-pages publish failed (non-fatal): &quot;</span>
-<span class="nc" id="L1431">                            + e.getMessage());</span>
-<span class="nc" id="L1432">                    Throwable cause = e.getCause();</span>
-<span class="nc bnc" id="L1433" title="All 2 branches missed.">                    while (cause != null) {</span>
-<span class="nc" id="L1434">                        getLog().warn(&quot;    caused by: &quot;</span>
-<span class="nc" id="L1435">                                + cause.getClass().getSimpleName()</span>
-<span class="nc bnc" id="L1436" title="All 2 branches missed.">                                + (cause.getMessage() != null</span>
-<span class="nc" id="L1437">                                        ? &quot;: &quot; + cause.getMessage()</span>
-<span class="nc" id="L1438">                                        : &quot;&quot;));</span>
-<span class="nc" id="L1439">                        cause = cause.getCause();</span>
+<span class="nc" id="L1455">                    getLog().warn(&quot;  ⚠ gh-pages publish failed (non-fatal): &quot;</span>
+<span class="nc" id="L1456">                            + e.getMessage());</span>
+<span class="nc" id="L1457">                    Throwable cause = e.getCause();</span>
+<span class="nc bnc" id="L1458" title="All 2 branches missed.">                    while (cause != null) {</span>
+<span class="nc" id="L1459">                        getLog().warn(&quot;    caused by: &quot;</span>
+<span class="nc" id="L1460">                                + cause.getClass().getSimpleName()</span>
+<span class="nc bnc" id="L1461" title="All 2 branches missed.">                                + (cause.getMessage() != null</span>
+<span class="nc" id="L1462">                                        ? &quot;: &quot; + cause.getMessage()</span>
+<span class="nc" id="L1463">                                        : &quot;&quot;));</span>
+<span class="nc" id="L1464">                        cause = cause.getCause();</span>
                     }
-<span class="nc" id="L1441">                    getLog().warn(&quot;    To retry: from a checkout of v&quot;</span>
+<span class="nc" id="L1466">                    getLog().warn(&quot;    To retry: from a checkout of v&quot;</span>
                             + version + &quot; with 'origin' remote, run &quot;
-<span class="nc" id="L1443">                            + &quot;mvn &quot; + IkeGoal.SITE_PUBLISH.qualified() + &quot; &quot;</span>
+<span class="nc" id="L1468">                            + &quot;mvn &quot; + IkeGoal.SITE_PUBLISH.qualified() + &quot; &quot;</span>
                             + &quot;-DupdateRegistration=false &quot;
                             + &quot;-DreleaseVersion=&quot; + version);
-<span class="nc" id="L1446">                }</span>
+<span class="nc" id="L1471">                }</span>
             }
         }
 
         // Pre-#304: scpexe site-deploy ran here. Retired with #304;
         // gh-pages publish above is the canonical site distribution.
 
-<span class="nc" id="L1453">        return new SiteDeployResult(ghPagesPublished);</span>
+<span class="nc" id="L1478">        return new SiteDeployResult(ghPagesPublished);</span>
     }
 
     /**
@@ -1478,46 +1503,46 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
      */
     private void stashForeignWorktreeChanges(ReleaseContext ctx,
                                               String releaseVersion) {
-<span class="fc" id="L1481">        File gitRoot = ctx.gitRoot();</span>
+<span class="fc" id="L1506">        File gitRoot = ctx.gitRoot();</span>
         String status;
         try {
-<span class="fc" id="L1484">            status = ReleaseSupport.execCapture(gitRoot,</span>
-<span class="fc" id="L1485">                    &quot;git&quot;, &quot;status&quot;, &quot;--porcelain&quot;).trim();</span>
-<span class="nc" id="L1486">        } catch (MojoException e) {</span>
-<span class="nc" id="L1487">            getLog().debug(&quot;  Could not run git status before &quot;</span>
-<span class="nc" id="L1488">                    + &quot;checkout main (#373): &quot; + e.getMessage());</span>
-<span class="nc" id="L1489">            return;</span>
-<span class="fc" id="L1490">        }</span>
-<span class="pc bpc" id="L1491" title="1 of 2 branches missed.">        if (status.isEmpty()) return;</span>
+<span class="fc" id="L1509">            status = ReleaseSupport.execCapture(gitRoot,</span>
+<span class="fc" id="L1510">                    &quot;git&quot;, &quot;status&quot;, &quot;--porcelain&quot;).trim();</span>
+<span class="nc" id="L1511">        } catch (MojoException e) {</span>
+<span class="nc" id="L1512">            getLog().debug(&quot;  Could not run git status before &quot;</span>
+<span class="nc" id="L1513">                    + &quot;checkout main (#373): &quot; + e.getMessage());</span>
+<span class="nc" id="L1514">            return;</span>
+<span class="fc" id="L1515">        }</span>
+<span class="pc bpc" id="L1516" title="1 of 2 branches missed.">        if (status.isEmpty()) return;</span>
 
-<span class="nc" id="L1493">        getLog().warn(&quot;&quot;);</span>
-<span class="nc" id="L1494">        getLog().warn(&quot;Detected mid-flight worktree changes (#373) — &quot;</span>
+<span class="nc" id="L1518">        getLog().warn(&quot;&quot;);</span>
+<span class="nc" id="L1519">        getLog().warn(&quot;Detected mid-flight worktree changes (#373) — &quot;</span>
                 + &quot;stashing before 'git checkout main'.&quot;);
-<span class="nc bnc" id="L1496" title="All 2 branches missed.">        for (String line : status.split(&quot;\n&quot;)) {</span>
-<span class="nc" id="L1497">            getLog().warn(&quot;    &quot; + line);</span>
+<span class="nc bnc" id="L1521" title="All 2 branches missed.">        for (String line : status.split(&quot;\n&quot;)) {</span>
+<span class="nc" id="L1522">            getLog().warn(&quot;    &quot; + line);</span>
         }
 
-<span class="nc" id="L1500">        String stashMessage = &quot;release-flow: mid-flight changes &quot;</span>
+<span class="nc" id="L1525">        String stashMessage = &quot;release-flow: mid-flight changes &quot;</span>
                 + &quot;during v&quot; + releaseVersion;
         try {
-<span class="nc" id="L1503">            ReleaseSupport.exec(gitRoot, getLog(),</span>
+<span class="nc" id="L1528">            ReleaseSupport.exec(gitRoot, getLog(),</span>
                     &quot;git&quot;, &quot;stash&quot;, &quot;push&quot;,
                     &quot;--include-untracked&quot;,
                     &quot;-m&quot;, stashMessage);
-<span class="nc" id="L1507">            getLog().warn(&quot;&quot;);</span>
-<span class="nc" id="L1508">            getLog().warn(&quot;  Stashed as: &quot; + stashMessage);</span>
-<span class="nc" id="L1509">            getLog().warn(&quot;  Recover with: git stash pop&quot;);</span>
-<span class="nc" id="L1510">            getLog().warn(&quot;&quot;);</span>
-<span class="nc" id="L1511">        } catch (Exception e) {</span>
+<span class="nc" id="L1532">            getLog().warn(&quot;&quot;);</span>
+<span class="nc" id="L1533">            getLog().warn(&quot;  Stashed as: &quot; + stashMessage);</span>
+<span class="nc" id="L1534">            getLog().warn(&quot;  Recover with: git stash pop&quot;);</span>
+<span class="nc" id="L1535">            getLog().warn(&quot;&quot;);</span>
+<span class="nc" id="L1536">        } catch (Exception e) {</span>
             // Couldn't stash — let the subsequent checkout main fail
             // with its standard message. Don't mask the underlying
             // problem.
-<span class="nc" id="L1515">            getLog().warn(&quot;  ⚠ Could not stash mid-flight changes: &quot;</span>
-<span class="nc" id="L1516">                    + e.getMessage());</span>
-<span class="nc" id="L1517">            getLog().warn(&quot;  'git checkout main' will likely fail; &quot;</span>
+<span class="nc" id="L1540">            getLog().warn(&quot;  ⚠ Could not stash mid-flight changes: &quot;</span>
+<span class="nc" id="L1541">                    + e.getMessage());</span>
+<span class="nc" id="L1542">            getLog().warn(&quot;  'git checkout main' will likely fail; &quot;</span>
                     + &quot;recover manually per the runbook.&quot;);
-<span class="nc" id="L1519">        }</span>
-<span class="nc" id="L1520">    }</span>
+<span class="nc" id="L1544">        }</span>
+<span class="nc" id="L1545">    }</span>
 
     /**
      * Log retry instructions when site deploy/publish fails after a
@@ -1526,15 +1551,15 @@ public class ReleaseDraftMojo extends AbstractGoalMojo {
     private void logSiteDeployRetryInstructions(String projectId,
                                                  String version,
                                                  String errorMessage) {
-<span class="nc" id="L1529">        getLog().warn(&quot;&quot;);</span>
-<span class="nc" id="L1530">        getLog().warn(&quot;Site deploy/publish failed: &quot; + errorMessage);</span>
-<span class="nc" id="L1531">        getLog().warn(&quot;Nexus deploy succeeded — artifacts are published.&quot;);</span>
-<span class="nc" id="L1532">        getLog().warn(&quot;To retry site deploy manually:&quot;);</span>
-<span class="nc" id="L1533">        getLog().warn(&quot;  git checkout v&quot; + version);</span>
-<span class="nc" id="L1534">        getLog().warn(&quot;  mvn site:deploy -B -T 1&quot;);</span>
-<span class="nc" id="L1535">        getLog().warn(&quot;  git checkout main&quot;);</span>
-<span class="nc" id="L1536">        getLog().warn(&quot;&quot;);</span>
-<span class="nc" id="L1537">    }</span>
+<span class="nc" id="L1554">        getLog().warn(&quot;&quot;);</span>
+<span class="nc" id="L1555">        getLog().warn(&quot;Site deploy/publish failed: &quot; + errorMessage);</span>
+<span class="nc" id="L1556">        getLog().warn(&quot;Nexus deploy succeeded — artifacts are published.&quot;);</span>
+<span class="nc" id="L1557">        getLog().warn(&quot;To retry site deploy manually:&quot;);</span>
+<span class="nc" id="L1558">        getLog().warn(&quot;  git checkout &quot; + tagStyle.tagFor(version));</span>
+<span class="nc" id="L1559">        getLog().warn(&quot;  mvn site:deploy -B -T 1&quot;);</span>
+<span class="nc" id="L1560">        getLog().warn(&quot;  git checkout main&quot;);</span>
+<span class="nc" id="L1561">        getLog().warn(&quot;&quot;);</span>
+<span class="nc" id="L1562">    }</span>
 
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.15.202606040825</span></div></body></html>
